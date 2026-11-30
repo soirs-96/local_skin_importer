@@ -96,6 +96,9 @@
         上次同步:新增 {{ lastSyncResult.added }} 款 · 更新 {{ lastSyncResult.updated }} 款 ·
         当前共 {{ lastSyncResult.totalOwned }} 款
       </div>
+      <div v-if="clearedManualCount > 0" class="sync-result">
+        本次同步清掉了 {{ clearedManualCount }} 款手机端手动点亮的皮肤
+      </div>
       <div v-if="topChampionsLabel" class="sync-result">
         本命英雄 {{ topChampions.length }} 个({{ topChampionsLabel }})—— 收藏册按熟练度把它们排在前面
       </div>
@@ -163,6 +166,9 @@ const lastFetchError = ref<Error | null>(null);
 const lastFetchedSkins = shallowRef<FetchSkinsResult | null>(null);
 
 const lastSyncResult = ref<SyncResult | null>(null);
+// 后端同步时会把「手机上手动点亮、电脑上没有」的那几款清掉 ——
+// 告诉用户,免得他发现收藏凭空少了几款还以为功能坏了。
+const clearedManualCount = computed(() => lastSyncResult.value?.clearedManual ?? 0);
 /** 已拥有集合的数据来源:库存端点(权威)还是商城目录(降级) */
 const ownedSource = ref<OwnedDataSource | null>(null);
 const catalogFiltered = ref<boolean>(true);

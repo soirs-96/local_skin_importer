@@ -154,6 +154,17 @@ describe('backend.syncOwnedSkins', () => {
     await expect(syncOwnedSkins('p', 's', [1])).rejects.toMatchObject({ code: 'ECONNRESET' });
     expect(axios.post).toHaveBeenCalledTimes(3);
   });
+
+  it('passes through clearedManual from the backend', async () => {
+    vi.mocked(getStoredToken).mockReturnValue('jwt');
+    vi.mocked(axios.post).mockResolvedValue({
+      data: { code: 200, data: { added: 3, updated: 0, totalOwned: 3, clearedManual: 2 } }
+    });
+
+    const result = await syncOwnedSkins('0123456789abcdef0123456789abcdef', 'Foo', [1001, 1002, 2005]);
+
+    expect(result.clearedManual).toBe(2);
+  });
 });
 
 describe('backend.rebindOwnedSkins', () => {

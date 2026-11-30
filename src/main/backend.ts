@@ -13,6 +13,12 @@ export interface SyncResult {
   added: number;
   updated: number;
   totalOwned: number;
+  /**
+   * 这次同步清掉了多少款手机端手动点亮的皮肤。
+   *
+   * 可选:桌面端可能连到还没发版的后端,那时这个字段是 undefined。
+   */
+  clearedManual?: number;
 }
 
 /**
