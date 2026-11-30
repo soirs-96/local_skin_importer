@@ -134,6 +134,11 @@ export async function fetchCatalog(): Promise<CatalogResult> {
 export async function fetchCatalogSkinIds(): Promise<Set<number> | null> {
   const result = await fetchCatalog();
   if (!result.skinIdFieldPresent) return null;
+  // 目录没拉全就抛 —— 拿半份目录去取交集,会把用户真有的皮滤掉。
+  // 这份集合是「全量对账」的依据,必须是完整的。
+  if (result.records.length !== result.total) {
+    throw new Error(`皮肤目录不完整(拉到 ${result.records.length} / ${result.total})`);
+  }
   const ids = new Set<number>();
   for (const r of result.records) {
     if (typeof r.skinId === 'number') ids.add(r.skinId);

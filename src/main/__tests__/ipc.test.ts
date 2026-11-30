@@ -729,7 +729,8 @@ describe('IPC wiring', () => {
     mocks.resolveOwnedSkinIds.mockResolvedValue({
       ownedSkinIds: [1001, 2005],
       source: 'inventory',
-      catalogFiltered: true
+      catalogFiltered: true,
+      authoritative: true
     });
 
     await expect(invoke('lcu:fetch-skins')).resolves.toEqual({
@@ -737,6 +738,7 @@ describe('IPC wiring', () => {
       ownedSkinIds: [1001, 2005],
       source: 'inventory',
       catalogFiltered: true,
+      authoritative: true,
       gameZone: ''
     });
     expect(mocks.resolveOwnedSkinIds).toHaveBeenCalledWith(client);
@@ -761,7 +763,8 @@ describe('IPC wiring', () => {
     mocks.resolveOwnedSkinIds.mockResolvedValue({
       ownedSkinIds: [1001],
       source: 'inventory',
-      catalogFiltered: true
+      catalogFiltered: true,
+      authoritative: true
     });
     mocks.fetchAreaId.mockResolvedValue(1);
 
@@ -878,7 +881,8 @@ describe('IPC wiring', () => {
       'Alice',
       [1, 2, 3],
       [],
-      { summonerTag: '', gameZone: '', ranked: [], positions: [] }
+      { summonerTag: '', gameZone: '', ranked: [], positions: [] },
+      false
     );
     expect(mocks.writeSyncState).toHaveBeenCalledOnce();
   });
@@ -899,7 +903,8 @@ describe('IPC wiring', () => {
       '林俊杰',
       [1],
       [],
-      { summonerTag: '18557', gameZone: '1', ranked: [], positions: [] }
+      { summonerTag: '18557', gameZone: '1', ranked: [], positions: [] },
+      false
     );
   });
 
@@ -945,7 +950,8 @@ describe('IPC wiring', () => {
       'Alice',
       [1],
       topChampions,
-      { summonerTag: '', gameZone: '', ranked: [], positions: [] }
+      { summonerTag: '', gameZone: '', ranked: [], positions: [] },
+      false
     );
   });
 
@@ -976,8 +982,41 @@ describe('IPC wiring', () => {
       'Alice',
       [1],
       [],
-      { summonerTag: '', gameZone: '', ranked, positions }
+      { summonerTag: '', gameZone: '', ranked, positions },
+      false
     );
+  });
+
+  it('backend:sync forwards the authoritative flag so the backend can reconcile', async () => {
+    mocks.syncOwnedSkins.mockResolvedValue({ added: 0, updated: 0, totalOwned: 0 });
+
+    await invoke('backend:sync', {}, {
+      puuid: 'p'.padEnd(32, 'x'),
+      summonerName: 'Alice',
+      ownedSkinIds: [1],
+      authoritative: true
+    });
+
+    expect(mocks.syncOwnedSkins).toHaveBeenCalledWith(
+      'p'.padEnd(32, 'x'),
+      'Alice',
+      [1],
+      [],
+      { summonerTag: '', gameZone: '', ranked: [], positions: [] },
+      true
+    );
+  });
+
+  it('backend:sync rejects a non-boolean authoritative flag', async () => {
+    await expect(
+      invoke('backend:sync', {}, {
+        puuid: 'p'.padEnd(32, 'x'),
+        summonerName: 'Alice',
+        ownedSkinIds: [1],
+        authoritative: 'yes'
+      })
+    ).rejects.toThrow(/authoritative/);
+    expect(mocks.syncOwnedSkins).not.toHaveBeenCalled();
   });
 
   it('backend:sync rejects a malformed ranked list', async () => {

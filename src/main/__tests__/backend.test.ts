@@ -165,6 +165,44 @@ describe('backend.syncOwnedSkins', () => {
 
     expect(result.clearedManual).toBe(2);
   });
+
+  it('passes through removedStale from the backend', async () => {
+    vi.mocked(getStoredToken).mockReturnValue('jwt');
+    vi.mocked(axios.post).mockResolvedValue({
+      data: { code: 200, data: { added: 3, updated: 0, totalOwned: 3, removedStale: 1 } }
+    });
+
+    const result = await syncOwnedSkins('0123456789abcdef0123456789abcdef', 'Foo', [1001, 1002, 2005]);
+
+    expect(result.removedStale).toBe(1);
+  });
+
+  it('does NOT send the authoritative flag by default — old backends must not see it', async () => {
+    vi.mocked(getStoredToken).mockReturnValue('jwt');
+    vi.mocked(axios.post).mockResolvedValue({
+      data: { code: 200, data: { added: 1, updated: 0, totalOwned: 1 } }
+    });
+
+    await syncOwnedSkins('p', 's', [1]);
+
+    const body = vi.mocked(axios.post).mock.calls[0][1] as Record<string, unknown>;
+    expect(body.authoritative).toBeUndefined();
+  });
+
+  it('sends the authoritative flag when the owned set is a complete inventory read', async () => {
+    vi.mocked(getStoredToken).mockReturnValue('jwt');
+    vi.mocked(axios.post).mockResolvedValue({
+      data: { code: 200, data: { added: 1, updated: 0, totalOwned: 1 } }
+    });
+
+    await syncOwnedSkins('p', 's', [1], [], {}, true);
+
+    expect(axios.post).toHaveBeenCalledWith(
+      expect.stringContaining('/api/skins/sync-user-skins'),
+      expect.objectContaining({ authoritative: true }),
+      expect.anything()
+    );
+  });
 });
 
 describe('backend.rebindOwnedSkins', () => {

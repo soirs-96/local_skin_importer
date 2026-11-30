@@ -19,6 +19,12 @@ export interface SyncResult {
    * 可选:桌面端可能连到还没发版的后端,那时这个字段是 undefined。
    */
   clearedManual?: number;
+  /**
+   * 这次同步清掉了多少款「电脑上已经没有」的皮肤(全量对账时才有值)。
+   *
+   * 可选:同上 —— 老后端不带这个字段。
+   */
+  removedStale?: number;
 }
 
 /**
@@ -86,14 +92,15 @@ function buildSyncBody(
   summonerName: string,
   ownedSkinIds: number[],
   topChampions: TopChampion[],
-  profile: SyncProfile
+  profile: SyncProfile,
+  authoritative: boolean
 ): Record<string, unknown> {
   // 本命英雄跟皮肤一起传 —— 后端一次请求就把两样都存了,
   // 收藏册的排序直接按这份名单来。
   // 昵称/召唤师ID/大区也一起传 —— 后端顺手回填小程序的用户资料。
   // 段位和位置也一起传 —— 后端靠这两样筛「分数差不多、位置对得上」的搭子。
   // 空数组表示「这次没读到」,后端保持库里的旧值不动。
-  return {
+  const body: Record<string, unknown> = {
     puuid,
     summonerName,
     ownedSkinIds,
@@ -103,6 +110,12 @@ function buildSyncBody(
     ranked: profile.ranked ?? [],
     positions: profile.positions ?? []
   };
+  // 只在真的要做全量对账时才带这个字段 —— 老后端没见过它,
+  // 少一个字段少一份风险。
+  if (authoritative) {
+    body.authoritative = true;
+  }
+  return body;
 }
 
 /**
@@ -183,12 +196,13 @@ export async function syncOwnedSkins(
   summonerName: string,
   ownedSkinIds: number[],
   topChampions: TopChampion[] = [],
-  profile: SyncProfile = {}
+  profile: SyncProfile = {},
+  authoritative = false
 ): Promise<SyncResult> {
   return callBackend<SyncResult>(
     '/api/skins/sync-user-skins',
     'post',
-    buildSyncBody(puuid, summonerName, ownedSkinIds, topChampions, profile)
+    buildSyncBody(puuid, summonerName, ownedSkinIds, topChampions, profile, authoritative)
   );
 }
 
@@ -203,12 +217,13 @@ export async function rebindOwnedSkins(
   summonerName: string,
   ownedSkinIds: number[],
   topChampions: TopChampion[] = [],
-  profile: SyncProfile = {}
+  profile: SyncProfile = {},
+  authoritative = false
 ): Promise<SyncResult> {
   return callBackend<SyncResult>(
     '/api/skins/rebind-user-skins',
     'post',
-    buildSyncBody(puuid, summonerName, ownedSkinIds, topChampions, profile)
+    buildSyncBody(puuid, summonerName, ownedSkinIds, topChampions, profile, authoritative)
   );
 }
 

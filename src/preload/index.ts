@@ -134,6 +134,12 @@ export interface FetchSkinsResult {
   source: OwnedDataSource;
   /** 是否已跟站内目录取交集(后端没升级 skinId 字段时为 false) */
   catalogFiltered: boolean;
+  /**
+   * 这份集合是不是完整口径 —— 是的话同步时才让后端做全量对账。
+   *
+   * 只有库存端点(inventory)读出来的那份才算;商城目录兜底的那份不算。
+   */
+  authoritative: boolean;
   /** 大区编号(腾讯那套)—— 认不出来是空串 */
   gameZone: string;
 }
@@ -159,6 +165,11 @@ export interface SyncPayload {
   summonerTag?: string;
   /** 大区编号(腾讯那套)—— 后端转成大区名回填 */
   gameZone?: string;
+  /**
+   * 这份已拥有集合是不是完整口径 —— 是的话后端会做全量对账,
+   * 把「这次没带上」的 PC 行删掉。
+   */
+  authoritative?: boolean;
 }
 
 export interface SyncResult {
@@ -171,6 +182,12 @@ export interface SyncResult {
    * 可选:桌面端可能连到还没发版的后端,那时这个字段是 undefined。
    */
   clearedManual?: number;
+  /**
+   * 这次同步清掉了多少款「电脑上已经没有」的皮肤(全量对账时才有值)。
+   *
+   * 可选:同上 —— 老后端不带这个字段。
+   */
+  removedStale?: number;
 }
 
 export interface SyncOutcome {

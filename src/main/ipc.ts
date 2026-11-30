@@ -116,6 +116,13 @@ interface SyncPayload {
   summonerTag?: string;
   /** 大区编号(腾讯那套)—— 后端转成大区名回填。认不出来就不带 */
   gameZone?: string;
+  /**
+   * 这份已拥有集合是不是完整口径 —— 是的话后端会做全量对账
+   * (把「这次没带上」的 PC 行删掉)。
+   *
+   * 只有读游戏客户端库存端点的那份才算完整口径;商城目录兜底的那份不行。
+   */
+  authoritative?: boolean;
 }
 
 /**
@@ -250,6 +257,9 @@ function assertSyncPayload(p: unknown): asserts p is SyncPayload {
   }
   if (obj.gameZone !== undefined && typeof obj.gameZone !== 'string') {
     throw new Error('invalid gameZone');
+  }
+  if (obj.authoritative !== undefined && typeof obj.authoritative !== 'boolean') {
+    throw new Error('invalid authoritative');
   }
 }
 
@@ -402,6 +412,8 @@ export function registerIpcHandlers(): void {
         ownedSkinIds: owned.ownedSkinIds,
         source: owned.source,
         catalogFiltered: owned.catalogFiltered,
+        // 只有库存端点读出来的那份才是完整口径,同步时才能让后端做全量对账
+        authoritative: owned.authoritative,
         // 认不出大区就空着 —— 同步时不上报,后端不写
         gameZone: areaId === null ? '' : String(areaId)
       };
@@ -454,7 +466,8 @@ export function registerIpcHandlers(): void {
           gameZone: payload.gameZone ?? '',
           ranked: payload.ranked ?? [],
           positions: payload.positions ?? []
-        }
+        },
+        payload.authoritative === true
       );
       // 只在成功后记时间戳 —— 失败不能算「已同步」
       writeSyncState({ lastSyncAt: now });
@@ -487,7 +500,8 @@ export function registerIpcHandlers(): void {
           gameZone: payload.gameZone ?? '',
           ranked: payload.ranked ?? [],
           positions: payload.positions ?? []
-        }
+        },
+        payload.authoritative === true
       );
       const now = Date.now();
       // 改绑成功就等于同步过一次 —— 时间戳要更新,不然下一次同步会被本地节流挡掉

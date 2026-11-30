@@ -99,6 +99,9 @@
       <div v-if="clearedManualCount > 0" class="sync-result">
         本次同步清掉了 {{ clearedManualCount }} 款手机端手动点亮的皮肤
       </div>
+      <div v-if="removedStaleCount > 0" class="sync-result">
+        本次同步清掉了 {{ removedStaleCount }} 款电脑上已经没有的皮肤
+      </div>
       <div v-if="topChampionsLabel" class="sync-result">
         本命英雄 {{ topChampions.length }} 个({{ topChampionsLabel }})—— 收藏册按熟练度把它们排在前面
       </div>
@@ -169,6 +172,9 @@ const lastSyncResult = ref<SyncResult | null>(null);
 // 后端同步时会把「手机上手动点亮、电脑上没有」的那几款清掉 ——
 // 告诉用户,免得他发现收藏凭空少了几款还以为功能坏了。
 const clearedManualCount = computed(() => lastSyncResult.value?.clearedManual ?? 0);
+// 全量对账时后端会删掉「这次没带上」的 PC 行 —— 同样告诉用户删了多少,
+// 不然他看到收藏册凭空少了几款会以为功能坏了。
+const removedStaleCount = computed(() => lastSyncResult.value?.removedStale ?? 0);
 /** 已拥有集合的数据来源:库存端点(权威)还是商城目录(降级) */
 const ownedSource = ref<OwnedDataSource | null>(null);
 const catalogFiltered = ref<boolean>(true);
@@ -460,7 +466,9 @@ function buildSyncPayload(source: FetchSkinsResult, mode: 'auto' | 'manual' = 'm
     mode,
     // 昵称 / 召唤师ID / 大区一起上去 —— 后端顺手回填小程序,用户不用手填
     summonerTag: summoner.tagLine,
-    gameZone
+    gameZone,
+    // 只有完整口径(库存端点)才让后端全量对账 —— 商城目录兜底那份不算
+    authoritative: source.authoritative === true
   };
 }
 

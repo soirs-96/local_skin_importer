@@ -34,7 +34,9 @@ describe('resolveOwnedSkinIds', () => {
     await expect(resolveOwnedSkinIds(client)).resolves.toEqual({
       ownedSkinIds: [161013, 2005],
       source: 'inventory',
-      catalogFiltered: true
+      catalogFiltered: true,
+      // 库存端点 = 完整口径,才能让后端做全量对账
+      authoritative: true
     });
   });
 
@@ -45,7 +47,8 @@ describe('resolveOwnedSkinIds', () => {
     await expect(resolveOwnedSkinIds(client)).resolves.toEqual({
       ownedSkinIds: [161013],
       source: 'inventory',
-      catalogFiltered: true
+      catalogFiltered: true,
+      authoritative: true
     });
   });
 
@@ -57,7 +60,9 @@ describe('resolveOwnedSkinIds', () => {
     await expect(resolveOwnedSkinIds(client)).resolves.toEqual({
       ownedSkinIds: [161013],
       source: 'store',
-      catalogFiltered: true
+      catalogFiltered: true,
+      // 商城口径不是完整清单 —— 拿它对账会把用户真有的皮删掉
+      authoritative: false
     });
   });
 
@@ -68,7 +73,8 @@ describe('resolveOwnedSkinIds', () => {
     await expect(resolveOwnedSkinIds(client)).resolves.toEqual({
       ownedSkinIds: [],
       source: 'inventory',
-      catalogFiltered: true
+      catalogFiltered: true,
+      authoritative: true
     });
     expect(mocks.getStoreOwnedSkinIds).not.toHaveBeenCalled();
   });
@@ -80,7 +86,8 @@ describe('resolveOwnedSkinIds', () => {
     await expect(resolveOwnedSkinIds(client)).resolves.toEqual({
       ownedSkinIds: [161013, 2005],
       source: 'store',
-      catalogFiltered: false
+      catalogFiltered: false,
+      authoritative: false
     });
     expect(mocks.getInventoryOwnedSkinIds).not.toHaveBeenCalled();
   });
@@ -92,7 +99,8 @@ describe('resolveOwnedSkinIds', () => {
     await expect(resolveOwnedSkinIds(client)).resolves.toEqual({
       ownedSkinIds: [161013],
       source: 'store',
-      catalogFiltered: false
+      catalogFiltered: false,
+      authoritative: false
     });
   });
 

@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import axios from 'axios';
 import { getStoredToken } from '../auth';
-import { fetchCatalog, fetchCatalogSkinBySkinId, fetchMyOwned } from '../catalog';
+import {
+  fetchCatalog,
+  fetchCatalogSkinBySkinId,
+  fetchCatalogSkinIds,
+  fetchMyOwned
+} from '../catalog';
 
 vi.mock('axios');
 vi.mock('../auth');
@@ -98,6 +103,58 @@ describe('catalog.fetchCatalog', () => {
     expect(result.total).toBe(2500);
     expect(result.records).toHaveLength(2500);
     expect(axios.get).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('catalog.fetchCatalogSkinIds', () => {
+  beforeEach(() => {
+    vi.mocked(axios.get).mockReset();
+  });
+
+  it('returns the skinId set of the whole catalog', async () => {
+    vi.mocked(axios.get).mockResolvedValue(
+      ok({
+        current: 1,
+        size: 20000,
+        total: 2,
+        pages: 1,
+        records: [rawSkin(1, 161013), rawSkin(2, null)]
+      })
+    );
+
+    const ids = await fetchCatalogSkinIds();
+
+    expect(ids).toBeInstanceOf(Set);
+    expect([...(ids as Set<number>)]).toEqual([161013]);
+  });
+
+  it('returns null when the backend does not expose skinId', async () => {
+    vi.mocked(axios.get).mockResolvedValue(
+      ok({
+        current: 1,
+        size: 20000,
+        total: 1,
+        pages: 1,
+        records: [{ id: 1, heroId: 7, heroName: '暗裔剑魔', name: 'x' }]
+      })
+    );
+
+    await expect(fetchCatalogSkinIds()).resolves.toBeNull();
+  });
+
+  // 这份集合是「全量对账」的依据 —— 拿半份目录取交集会把用户真有的皮滤掉,
+  // 后端就会把那些皮当陈旧行删掉。所以目录不完整必须抛,让调用方降级。
+  it('throws when the catalog could not be fetched completely', async () => {
+    const page1 = Array.from({ length: 1000 }, (_, i) => rawSkin(i + 1, i + 1));
+    const page2 = Array.from({ length: 500 }, (_, i) => rawSkin(i + 1001, i + 1001));
+    vi.mocked(axios.get)
+      .mockResolvedValueOnce(
+        ok({ current: 1, size: 20000, total: 2500, pages: 1, records: [rawSkin(1, 1)] })
+      )
+      .mockResolvedValueOnce(ok({ current: 1, size: 2000, total: 2500, pages: 2, records: page1 }))
+      .mockResolvedValueOnce(ok({ current: 2, size: 2000, total: 2500, pages: 2, records: page2 }));
+
+    await expect(fetchCatalogSkinIds()).rejects.toThrow(/皮肤目录不完整/);
   });
 });
 

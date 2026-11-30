@@ -14,6 +14,15 @@ export interface OwnedSkinSet {
   source: OwnedDataSource;
   /** 是否已跟站内目录取交集(后端没升级 skinId 字段时为 false) */
   catalogFiltered: boolean;
+  /**
+   * 这份集合是不是「这个账号现在到底有哪些皮」的完整口径。
+   *
+   * 只有库存端点(inventory)读出来的那份才算 —— 商城目录的 owned 标记不可靠,
+   * 而且读不到已下架的皮肤,拿它对账会把用户真有的皮删掉。
+   *
+   * 完整口径才让后端做全量对账:这次没带上的 PC 行就是没有了。
+   */
+  authoritative: boolean;
 }
 
 /**
@@ -59,7 +68,8 @@ export async function resolveOwnedSkinIds(client: AxiosInstance): Promise<OwnedS
     return {
       ownedSkinIds: (await lcu.getStoreOwnedSkinIds(client)).filter(isCollectableSkin),
       source: 'store',
-      catalogFiltered: false
+      catalogFiltered: false,
+      authoritative: false
     };
   }
 
@@ -74,15 +84,20 @@ export async function resolveOwnedSkinIds(client: AxiosInstance): Promise<OwnedS
     return {
       ownedSkinIds: pickCollectableInCatalog(inventoryIds, catalogIds),
       source: 'inventory',
-      catalogFiltered: true
+      catalogFiltered: true,
+      // 库存端点给的是这个账号的完整清单 —— 权威口径,可以拿去跟站内对账。
+      authoritative: true
     };
   }
 
   // 库存端点不可用(老客户端没这个路由):退回商城口径,同样跟站内目录取交集。
+  // 商城口径不是完整清单(读不到已下架皮肤,owned 标记也不可靠),
+  // 所以不能拿去对账 —— authoritative 留 false。
   const storeIds = await lcu.getStoreOwnedSkinIds(client);
   return {
     ownedSkinIds: pickCollectableInCatalog(storeIds, catalogIds),
     source: 'store',
-    catalogFiltered: true
+    catalogFiltered: true,
+    authoritative: false
   };
 }
