@@ -347,10 +347,10 @@ onMounted(async () => {
 .players-view {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 20px 28px;
-  max-width: 1080px;
-  margin: 0 auto;
+  gap: 12px;
+  padding: 14px 20px 24px;
+  width: 100%;
+  box-sizing: border-box;
 }
 .toolbar {
   position: sticky;

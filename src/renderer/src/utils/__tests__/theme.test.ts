@@ -22,14 +22,15 @@ describe('resolveThemeMode', () => {
     expect(resolveThemeMode('dark', false)).toBe('dark');
   });
 
-  it('没选过就跟着系统', () => {
+  it('没选过默认启用海克斯深海黑金暗色主题', () => {
     expect(resolveThemeMode(null, true)).toBe('dark');
-    expect(resolveThemeMode(null, false)).toBe('light');
-    expect(resolveThemeMode(undefined, true)).toBe('dark');
+    expect(resolveThemeMode(null, false)).toBe('dark');
+    expect(resolveThemeMode(undefined, false)).toBe('dark');
+    expect(resolveThemeMode(undefined)).toBe('dark');
   });
 
-  it('存了看不懂的值也退回听系统的', () => {
+  it('存了看不懂的值也回落到默认暗色主题', () => {
     expect(resolveThemeMode('乱写的', true)).toBe('dark');
-    expect(resolveThemeMode('乱写的', false)).toBe('light');
+    expect(resolveThemeMode('乱写的', false)).toBe('dark');
   });
 });

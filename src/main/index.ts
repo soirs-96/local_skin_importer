@@ -9,6 +9,7 @@ import { matchPoller } from './match/poller';
 import { matchTaskRunner } from './match/matchTaskRunner';
 import { lobbyService } from './lobby/service';
 import { readAutoAcceptPrefs } from './autoAcceptState';
+import { settlementWindow } from './settlementWindow';
 
 // 自定义协议要先登记成特权协议,这一步必须发生在 app ready 之前
 registerIconScheme();
@@ -42,6 +43,11 @@ function createWindow(): void {
 
   win.once('ready-to-show', () => {
     win.show();
+  });
+
+  // 主窗口关闭时顺带销毁副窗口 —— 不让孤立的局末打分浮窗留在后台阻止应用退出。
+  win.on('closed', () => {
+    settlementWindow.destroy();
   });
 
   // Navigation hardening: deny window.open and block top-level navigations
@@ -121,5 +127,6 @@ app.on('window-all-closed', () => {
 // 退出前先把大厅连接关掉 —— 让服务端立刻把人从在线名单里摘掉,
 // 而不是等它自己发现 TCP 断了(最坏要等 presence 的 90 秒 TTL)。
 app.on('before-quit', () => {
+  settlementWindow.destroy();
   lobbyService.stop();
 });

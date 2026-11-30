@@ -3,19 +3,41 @@
     <template #header>
       <div class="card-header">
         <span class="hx-diamond hx-diamond--blue" />
-        <span class="hx-label">AI 阵容推荐</span>
-        <!-- 右边一组:时间戳和按钮一起靠右,没有时间戳时按钮也贴右边 -->
+        <span class="hx-label">AI 英雄推荐</span>
+        <!-- 右边一组:时间戳、配置 Key 和生成按钮靠右 -->
         <div class="card-head-right">
           <span v-if="state?.generatedAt" class="generated-at">{{ generatedAtText }}</span>
-          <el-button type="primary" :loading="busy" :disabled="!available" @click="onRecommend">
+          <el-button
+            size="small"
+            class="hx-gold config-key-btn"
+            :title="llmConfigured ? 'DeepSeek API Key 已配置，点击修改' : '配置 DeepSeek API Key'"
+            @click="keyDialogOpen = true"
+          >
+            <span class="key-dot" :class="llmConfigured ? 'is-on' : 'is-off'" />
+            <span>⚙️ 配置 Key</span>
+          </el-button>
+          <el-button
+            size="small"
+            type="primary"
+            :loading="busy"
+            :disabled="!available || !llmConfigured"
+            @click="onRecommend"
+          >
             生成推荐
           </el-button>
         </div>
       </div>
     </template>
 
+    <div v-if="llmLoaded && !llmConfigured" class="key-guide">
+      <span class="key-guide-text">
+        尚未配置 DeepSeek API Key，配置后可在选人阶段按当前阵容一键推荐英雄、天赋与出装。
+      </span>
+      <el-button size="small" class="hx-gold" @click="keyDialogOpen = true">立即配置 Key</el-button>
+    </div>
+
     <div v-if="!available || state?.usedFallback" class="action-row">
-      <span v-if="!available" class="hint-text">进入英雄选择阶段后可用</span>
+      <span v-if="!available" class="hint-text">进入英雄选择阶段并分配位置后可用</span>
       <span v-else-if="state?.usedFallback" class="hint-text hint-text--warn">
         这次是降级内容(AI 响应不完整)
       </span>
@@ -67,13 +89,24 @@
     <div v-else-if="!busy" class="empty-text">
       还没有生成过推荐。选人阶段点「生成推荐」,AI 会给出主推英雄、备选、天赋与出装。
     </div>
+
+    <el-dialog
+      v-model="keyDialogOpen"
+      title="AI 配置 · DeepSeek API Key"
+      width="500px"
+      align-center
+      destroy-on-close
+    >
+      <LlmSettingsCard embedded @updated="onLlmUpdated" />
+    </el-dialog>
   </el-card>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { RecommendationState } from '../../../../shared/match';
+import type { LlmStatus, RecommendationState } from '../../../../shared/match';
+import LlmSettingsCard from './LlmSettingsCard.vue';
 import {
   buildChampionIndex,
   matchChampion,
@@ -114,7 +147,19 @@ interface Panel {
 const state = ref<RecommendationState | null>(null);
 const busy = ref<boolean>(false);
 const championIndex = ref<ChampionIndex>(new Map());
+const keyDialogOpen = ref<boolean>(false);
+const llmStatus = ref<LlmStatus | null>(null);
+const llmLoaded = ref<boolean>(false);
+const llmConfigured = computed<boolean>(() => llmStatus.value?.configured === true);
 const { isBroken, markBroken } = useBrokenIcons();
+
+function onLlmUpdated(next: LlmStatus): void {
+  llmStatus.value = next;
+  llmLoaded.value = true;
+  if (next.configured) {
+    keyDialogOpen.value = false;
+  }
+}
 
 const parsed = computed(() =>
   state.value?.markdown ? parseRecommendation(state.value.markdown) : null
@@ -201,6 +246,13 @@ function emptyState(): RecommendationState {
 
 onMounted(async () => {
   try {
+    llmStatus.value = await window.api.getLlmStatus();
+  } catch {
+    llmStatus.value = null;
+  } finally {
+    llmLoaded.value = true;
+  }
+  try {
     state.value = await window.api.getRecommendation();
   } catch {
     state.value = emptyState();
@@ -224,7 +276,41 @@ onMounted(async () => {
   margin-left: auto;
   display: flex;
   align-items: center;
+  gap: 8px;
+}
+.config-key-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.key-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+.key-dot.is-on {
+  background: var(--hx-blue);
+  box-shadow: 0 0 6px var(--hx-blue-glow);
+}
+.key-dot.is-off {
+  background: var(--hx-gold);
+}
+.key-guide {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--hx-line-strong);
+  background: var(--hx-tint-gold-faint);
+}
+.key-guide-text {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--hx-gold);
 }
 .generated-at {
   font-family: monospace;

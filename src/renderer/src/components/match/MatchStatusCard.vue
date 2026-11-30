@@ -6,7 +6,22 @@
         <span class="status-label hx-label">客户端状态</span>
         <span class="status-value" :class="stateClass">{{ stateLabel }}</span>
       </div>
-      <el-button class="hx-gold" :loading="loading" @click="$emit('refresh')">立即刷新</el-button>
+      <div class="status-actions">
+        <button
+          v-if="showAiConfig"
+          type="button"
+          class="ai-config-pill"
+          :class="{ 'is-enabled': llmConfigured === true }"
+          title="配置副窗口 AI 推荐所用的 DeepSeek API Key"
+          @click="$emit('openLlmConfig')"
+        >
+          <span class="pill-dot" />
+          <span>⚙️ AI 副窗口配置（{{ llmConfigured ? '已启用' : '未配置' }}）</span>
+        </button>
+        <el-button class="hx-gold" size="small" :loading="loading" @click="$emit('refresh')">
+          立即刷新
+        </el-button>
+      </div>
     </div>
 
     <div class="body-row">
@@ -113,9 +128,13 @@ const props = defineProps<{
   ranked?: RankedEntry[];
   /** 段位是从哪儿来的 */
   rankedSource?: string | null;
+  /** 是否显示右上角「⚙️ AI 副窗口配置」胶囊入口 */
+  showAiConfig?: boolean;
+  /** DeepSeek API Key 是否已配置 */
+  llmConfigured?: boolean | null;
 }>();
 
-defineEmits<{ refresh: [] }>();
+defineEmits<{ refresh: []; openLlmConfig: [] }>();
 
 const STATE_LABELS: Record<MatchState, string> = {
   idle: '未连接',
@@ -205,6 +224,57 @@ function formatDuration(seconds: number): string {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.status-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ai-config-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--hx-line-strong);
+  background: var(--hx-panel-2);
+  color: var(--hx-gold);
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    background 0.12s,
+    color 0.12s;
+}
+
+.ai-config-pill:hover {
+  border-color: var(--hx-gold-bright);
+  background: var(--hx-tint-gold-faint);
+}
+
+.ai-config-pill.is-enabled {
+  border-color: var(--hx-tint-blue-mid);
+  color: var(--hx-blue-bright);
+  background: var(--hx-tint-blue-faint);
+}
+
+.pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hx-gold);
+  flex-shrink: 0;
+}
+
+.ai-config-pill.is-enabled .pill-dot {
+  background: var(--hx-blue);
+  box-shadow: 0 0 6px var(--hx-blue-glow);
 }
 
 .status-value {

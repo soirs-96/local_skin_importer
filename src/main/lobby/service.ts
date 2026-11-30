@@ -27,8 +27,7 @@ import {
   type LobbyServerFrame,
   type LobbyState
 } from '../../shared/lobby';
-
-const BACKEND_BASE_URL = 'http://101.34.210.254';
+import { BACKEND_BASE_URL } from '../config';
 
 /**
  * WS 的备用入口 —— 跟 REST 分开。

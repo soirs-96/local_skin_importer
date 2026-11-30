@@ -7,6 +7,7 @@ const Match = () => import('../views/Match.vue');
 const Players = () => import('../views/Players.vue');
 const Tools = () => import('../views/Tools.vue');
 const Lobby = () => import('../views/Lobby.vue');
+const SettlementWindow = () => import('../views/SettlementWindow.vue');
 
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/sync' },
@@ -15,7 +16,13 @@ const routes: RouteRecordRaw[] = [
   { path: '/match', name: 'match', component: Match },
   { path: '/players', name: 'players', component: Players },
   { path: '/tools', name: 'tools', component: Tools },
-  { path: '/lobby', name: 'lobby', component: Lobby }
+  { path: '/lobby', name: 'lobby', component: Lobby },
+  {
+    path: '/settlement',
+    name: 'settlement',
+    component: SettlementWindow,
+    meta: { standalone: true, allowUnauthenticated: true }
+  }
 ];
 
 export const router = createRouter({
@@ -24,6 +31,7 @@ export const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
+  if (to.meta.allowUnauthenticated) return;
   const auth = useAuthStore();
   if (!auth.initialized) {
     await auth.refresh();

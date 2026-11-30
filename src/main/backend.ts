@@ -3,8 +3,8 @@ import { getStoredToken, clearStoredToken } from './auth';
 import type { TopChampion } from '../shared/match';
 import type { PositionReport, RankedReport } from '../shared/matchProfile';
 import type { BindingInfo } from '../shared/binding';
+import { BACKEND_BASE_URL } from './config';
 
-const BACKEND_BASE_URL = 'http://101.34.210.254';
 const AXIOS_TIMEOUT_MS = 10_000;
 const MAX_ATTEMPTS = 3;
 const RETRY_BACKOFF_MS: readonly number[] = [200, 800];

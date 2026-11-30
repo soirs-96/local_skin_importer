@@ -15,7 +15,13 @@ import {
 } from './usedSkin';
 import { failedLookup, lookupPlayer as lookupPlayerByQuery } from './playerLookup';
 import { fetchPlayerGames as fetchPlayerGamesFromLedge } from './tencentLedge';
-import { championIndexEntries, emptyStaticData, loadStaticData, type StaticData } from './staticData';
+import {
+  championIndexEntries,
+  emptyStaticData,
+  itemIndexEntries,
+  loadStaticData,
+  type StaticData
+} from './staticData';
 import {
   LcuWsClient,
   extractRankedEntriesFromEvent,
@@ -36,7 +42,7 @@ import type {
   RankedEntry,
   RecentMatchesSummary
 } from '../../shared/match';
-import type { ChampionIndexEntry } from '../../shared/recommendation';
+import type { ChampionIndexEntry, ItemIndexEntry } from '../../shared/recommendation';
 import { lcuPhaseLabel } from '../../shared/gameLabels';
 import type { LiveScore, LocalSettlement, UsedSkin } from '../../shared/settlement';
 
@@ -693,6 +699,17 @@ export class MatchPoller {
       const client = lcu.createLcuClient(auth);
       const staticData = await this.ensureStaticData(client);
       return championIndexEntries(staticData);
+    } catch {
+      return [];
+    }
+  }
+
+  async getItemIndex(): Promise<ItemIndexEntry[]> {
+    try {
+      const auth = await this.ensureAuth();
+      const client = lcu.createLcuClient(auth);
+      const staticData = await this.ensureStaticData(client);
+      return itemIndexEntries(staticData);
     } catch {
       return [];
     }

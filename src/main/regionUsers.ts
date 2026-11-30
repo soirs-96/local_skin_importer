@@ -8,8 +8,8 @@ import type {
   RegionUsersResult
 } from '../shared/regionUsers';
 import type { PositionCode } from '../shared/matchProfile';
+import { BACKEND_BASE_URL } from './config';
 
-const BACKEND_BASE_URL = 'http://101.34.210.254';
 const REGION_USERS_TIMEOUT_MS = 15_000;
 
 interface BackendEnvelope<T> {

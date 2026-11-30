@@ -63,6 +63,21 @@
           </div>
         </div>
 
+        <!-- 一键快捷喊话标签 -->
+        <div class="quick-chat-row">
+          <span class="quick-chat-label hx-label">快捷喊话</span>
+          <button
+            v-for="preset in QUICK_PRESETS"
+            :key="preset"
+            type="button"
+            class="quick-chip"
+            :disabled="sendingQuick"
+            @click="onQuickSend(preset)"
+          >
+            {{ preset }}
+          </button>
+        </div>
+
         <div class="chat-input-row">
           <el-input
             v-model="draft"
@@ -77,7 +92,7 @@
           </el-button>
         </div>
         <div class="tip-row">
-          <p class="tip-line">单条最多 64 字;10 秒内不超过 5 条。</p>
+          <p class="tip-line">单条最多 64 字 · 10 秒内不超过 5 条 · 点击上方标签可一键发送公屏</p>
         </div>
       </el-card>
 
@@ -213,8 +228,17 @@ import type {
   LobbyState
 } from '../../../shared/lobby';
 
+const QUICK_PRESETS = [
+  '单双排缺辅助',
+  '大乱斗快乐车队',
+  '求带躺',
+  '皮肤互鉴',
+  '灵活组排缺人'
+] as const;
+
 const state = ref<LobbyState | null>(null);
 const draft = ref('');
+const sendingQuick = ref(false);
 const scope = ref<'all' | 'same'>('all');
 const chatBox = ref<HTMLElement | null>(null);
 
@@ -276,15 +300,31 @@ function onTogglePublic(value: string | number | boolean): void {
   void window.api.setLobbyPublic(value === true);
 }
 
-async function onSend(): Promise<void> {
-  const text = draft.value.trim();
-  if (!text) return;
+async function sendText(raw: string): Promise<boolean> {
+  const text = raw.trim();
+  if (!text) return false;
   const result = await window.api.sendLobbyMessage(text);
   if (!result.ok) {
     ElNotification({ type: 'warning', message: result.message ?? '发不出去', duration: 2500 });
-    return;
+    return false;
   }
-  draft.value = '';
+  return true;
+}
+
+async function onSend(): Promise<void> {
+  if (await sendText(draft.value)) {
+    draft.value = '';
+  }
+}
+
+async function onQuickSend(preset: string): Promise<void> {
+  if (sendingQuick.value) return;
+  sendingQuick.value = true;
+  try {
+    await sendText(preset);
+  } finally {
+    sendingQuick.value = false;
+  }
 }
 
 /**
@@ -493,12 +533,14 @@ function initialOf(player: LobbyPlayer): string {
 
 <style scoped>
 .lobby-view {
+  height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-  max-width: 1180px;
-  margin: 0 auto;
+  gap: 12px;
+  padding: 16px 20px;
+  width: 100%;
+  overflow: hidden;
 }
 .card-header {
   display: flex;
@@ -558,40 +600,96 @@ function initialOf(player: LobbyPlayer): string {
   font-size: 12px;
 }
 .tip-row {
-  padding-top: 10px;
-  border-top: 1px solid var(--hx-line);
+  padding-top: 6px;
 }
 .tip-line {
-  margin: 8px 0 4px;
-  font-size: 12px;
-  color: var(--hx-text-dim);
+  margin: 0;
+  font-size: 11px;
+  color: var(--hx-text-faint);
 }
-/* 聊天在左,列表在右 —— 列表固定宽度,自己滚 */
+/* 聊天在左,列表在右 —— 自适应撑满视口剩余高度 */
 .lobby-body {
+  flex: 1;
+  min-height: 0;
   display: flex;
   gap: 16px;
-  align-items: flex-start;
+  align-items: stretch;
 }
 .chat-card {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 .player-card {
   flex: 0 0 380px;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.chat-card :deep(.el-card__body),
+.player-card :deep(.el-card__body) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .player-scroll {
-  max-height: 620px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   margin-right: -6px;
   padding-right: 6px;
 }
 .chat-box {
-  height: 460px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding-right: 4px;
+}
+.quick-chat-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hx-line);
+}
+.quick-chat-label {
+  font-size: 10px;
+  color: var(--hx-text-faint);
+  margin-right: 2px;
+}
+.quick-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-panel-2);
+  color: var(--hx-text-dim);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    color 0.12s,
+    border-color 0.12s,
+    background 0.12s;
+}
+.quick-chip:hover:not(:disabled) {
+  color: var(--hx-gold-bright);
+  border-color: var(--hx-line-strong);
+  background: var(--hx-tint-gold-faint);
+}
+.quick-chip:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 .chat-empty {
   font-size: 12px;

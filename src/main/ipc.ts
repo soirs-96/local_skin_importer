@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { BrowserWindow, Notification, clipboard, ipcMain } from 'electron';
+import { BrowserWindow, clipboard, ipcMain } from 'electron';
 import * as lcu from './lcu';
 import * as auth from './auth';
 import {
@@ -28,14 +28,20 @@ import { fetchMatchProfile } from './match/positionStats';
 import { writeAutoAcceptPrefs } from './autoAcceptState';
 import { lobbyService } from './lobby/service';
 import { fetchLobbyPlayerProfile } from './lobby/profile';
+import { settlementWindow } from './settlementWindow';
+import { skinPickerService } from './match/skinPicker';
 import * as devLogger from './devLogger';
 import { MATCH_STATE_CHANNEL } from '../shared/match';
 import type { TopChampion } from '../shared/match';
 import { PUID_MISMATCH_MARKER } from '../shared/syncErrors';
 import type { MatchProfile, PositionReport, RankedReport } from '../shared/matchProfile';
 import type { RegionUsersQuery } from '../shared/regionUsers';
-import { SETTLEMENT_CHANNEL } from '../shared/settlement';
-import type { LocalSettlement } from '../shared/settlement';
+import {
+  OPEN_LLM_CONFIG_CHANNEL,
+  SKIN_PICKER_CHANNEL,
+  type SecondaryWindowTab,
+  type SkinPickerPrefs
+} from '../shared/skinPicker';
 
 /** 评价文字的长度上限 —— 截断而不是报错,用户写到一半不该被挡下来 */
 const MAX_RATING_CONTENT_LENGTH = 500;
@@ -340,31 +346,6 @@ function assertPlayerGamesPayload(p: unknown): asserts p is PlayerGamesPayload {
   }
 }
 
-/**
- * 窗口不在眼前时发一条系统通知。
- *
- * 窗口可见且有焦点时不发 —— 应用内的弹窗已经出来了,再弹一条系统通知是打扰。
- */
-function notifySettlement(local: LocalSettlement): void {
-  if (!Notification.isSupported()) return;
-  const win = BrowserWindow.getAllWindows()[0];
-  if (win && !win.isDestroyed() && win.isVisible() && win.isFocused()) return;
-  const notification = new Notification({
-    title: '本局结算',
-    body: local.championName
-      ? `${local.championName} 这一局结束了,皮肤评分已就绪`
-      : '这一局结束了,皮肤评分已就绪'
-  });
-  notification.on('click', () => {
-    if (win && !win.isDestroyed()) {
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-    }
-  });
-  notification.show();
-}
-
 export function registerIpcHandlers(): void {
   // deep = true 时允许扫盘找客户端。用户手点「检测客户端」走深检测,
   // 界面挂载时的自动检查走浅检测 —— 否则每次开界面都全盘扫一遍。
@@ -565,12 +546,27 @@ export function registerIpcHandlers(): void {
 
   // ---- 对局助手 ------------------------------------------------------------
 
-  // 轮询器是懒启动的:第一次有人要状态才开跑,用户不打开对局页就一点开销都没有。
+  // 轮询器推送对局快照给所有窗口,同时同步给副窗口(3-Tab 时间线编排)和选人选皮推荐服务
   matchPoller.subscribe((snapshot) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (win.isDestroyed()) continue;
       win.webContents.send(MATCH_STATE_CHANNEL, snapshot);
     }
+    settlementWindow.handleMatchSnapshot(snapshot);
+    skinPickerService.handleMatchSnapshot(snapshot);
+  });
+
+  // 选皮推荐快照推送给打开的窗口(主要是副窗口)
+  skinPickerService.subscribe((pickerSnapshot) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed()) continue;
+      win.webContents.send(SKIN_PICKER_CHANNEL, pickerSnapshot);
+    }
+  });
+
+  // 选人阶段锁定英雄 → 自动弹出副窗口并切到「选皮推荐」标签页
+  skinPickerService.subscribeChampionLocked(() => {
+    settlementWindow.handleChampionLocked();
   });
 
   ipcMain.handle('match:get-state', () => {
@@ -650,6 +646,9 @@ export function registerIpcHandlers(): void {
    */
   ipcMain.handle('match:get-champion-index', () => matchPoller.getChampionIndex());
 
+  /** 装备名 → 编号 的对照表,供副窗口 AI 推荐渲染装备图标流。 */
+  ipcMain.handle('match:get-item-index', () => matchPoller.getItemIndex());
+
   ipcMain.handle('match:get-recommendation', () => getRecommendationState());
 
   ipcMain.handle('match:recommend', async () => {
@@ -663,17 +662,13 @@ export function registerIpcHandlers(): void {
   // ---- 局末结算 ------------------------------------------------------------
 
   /**
-   * 局末结算:主进程检测到「这一局结束了」就推一条。
+   * 局末结算:主进程检测到「这一局结束了」就交给副窗口管理器弹出并推送。
    *
-   * 推的是**本地事实**(不含站内 id / 现有评分)—— 渲染进程收到后自己再去
+   * 推的是**本地事实**(不含站内 id / 现有评分)—— 副窗口收到后自己再去
    * `match:get-settlement` 拿完整的那份(那边要发三个后端请求,不能阻塞推送)。
    */
   matchPoller.subscribeSettlement((local) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (win.isDestroyed()) continue;
-      win.webContents.send(SETTLEMENT_CHANNEL, local);
-    }
-    notifySettlement(local);
+    settlementWindow.handleSettlement(local);
   });
 
   /** 取完整的那份结算(本地事实 + 站内皮肤 + 现有评分 + 我打过的分)。 */
@@ -681,6 +676,83 @@ export function registerIpcHandlers(): void {
     const local = matchPoller.getSettlement();
     if (!local) return null;
     return await buildSettlementView(local);
+  });
+
+  /** 手动打开(或唤起)对局伴侣副窗口。未指定标签时按当前阶段智能落位。 */
+  ipcMain.handle('settlement:open', (_event, tab?: SecondaryWindowTab) => {
+    if (
+      tab !== undefined &&
+      tab !== 'ai-recommend' &&
+      tab !== 'skin-picker' &&
+      tab !== 'settlement'
+    ) {
+      throw new Error('invalid tab');
+    }
+    let targetTab: SecondaryWindowTab;
+    if (tab) {
+      targetTab = tab;
+    } else {
+      const snap = matchPoller.getSnapshot();
+      if (snap?.state === 'champ_select') {
+        targetTab = snap.champSelect?.myChampionLocked ? 'skin-picker' : 'ai-recommend';
+      } else if (skinPickerService.getState().active) {
+        targetTab = 'skin-picker';
+      } else {
+        targetTab = 'settlement';
+      }
+    }
+    settlementWindow.open({ focus: true, tab: targetTab });
+    return { ok: true as const };
+  });
+
+  /** 关闭局末结算副窗口。 */
+  ipcMain.handle('settlement:close', () => {
+    settlementWindow.close();
+    return { ok: true as const };
+  });
+
+  /** 读取副窗口状态(是否置顶 + 当前标签页)。 */
+  ipcMain.handle('settlement:get-window-state', () => settlementWindow.getState());
+
+  /** 切换副窗口是否置顶。 */
+  ipcMain.handle('settlement:set-pinned', (_event, payload: { pinned: boolean }) => {
+    if (typeof payload !== 'object' || payload === null || typeof payload.pinned !== 'boolean') {
+      throw new Error('invalid pinned');
+    }
+    return settlementWindow.setPinned(payload.pinned);
+  });
+
+  // ---- 选人选皮推荐 --------------------------------------------------------
+
+  /** 当前英雄的已拥有皮肤评分榜快照。 */
+  ipcMain.handle('skin-picker:get-state', () => skinPickerService.getState());
+
+  /** 手动刷新当前英雄的已拥有皮肤与评分。 */
+  ipcMain.handle('skin-picker:refresh', async () => skinPickerService.refresh());
+
+  /** 一键给客户端切换选人皮肤。 */
+  ipcMain.handle('skin-picker:equip', async (_event, payload: { riotSkinId: number }) => {
+    if (
+      typeof payload !== 'object' ||
+      payload === null ||
+      typeof payload.riotSkinId !== 'number' ||
+      !Number.isFinite(payload.riotSkinId)
+    ) {
+      throw new Error('invalid riotSkinId');
+    }
+    return await skinPickerService.equipSkin(payload.riotSkinId);
+  });
+
+  /** 读选皮推荐偏好(锁定英雄时是否自动切最高分)。 */
+  ipcMain.handle('skin-picker:get-prefs', () => skinPickerService.getPrefs());
+
+  /** 写选皮推荐偏好。 */
+  ipcMain.handle('skin-picker:set-prefs', (_event, payload: Partial<SkinPickerPrefs>) => {
+    if (typeof payload !== 'object' || payload === null) throw new Error('invalid payload');
+    if (payload.autoEquipBest !== undefined && typeof payload.autoEquipBest !== 'boolean') {
+      throw new Error('invalid autoEquipBest');
+    }
+    return skinPickerService.setPrefs({ autoEquipBest: payload.autoEquipBest });
   });
 
   /** 提交评分。 */
@@ -704,6 +776,7 @@ export function registerIpcHandlers(): void {
       mockery: payload.mockery,
       content
     });
+    skinPickerService.invalidateMyRatingsCache();
     return { ok: true as const, stats: result.stats, savedContent: result.savedContent };
   });
 
@@ -732,6 +805,20 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('llm:clear-key', async () => {
     clearLlmApiKey();
     return getLlmStatus();
+  });
+
+  /** 副窗口引导跳转:唤醒主窗口并打开 AI Key 配置弹窗。 */
+  ipcMain.handle('llm:open-config', () => {
+    const mainWin = BrowserWindow.getAllWindows().find(
+      (win) => !win.isDestroyed() && !settlementWindow.isWindow(win)
+    );
+    if (mainWin) {
+      if (mainWin.isMinimized()) mainWin.restore();
+      mainWin.show();
+      mainWin.focus();
+      mainWin.webContents.send(OPEN_LLM_CONFIG_CHANNEL);
+    }
+    return { ok: true as const };
   });
 
   // ---- 实用功能 ------------------------------------------------------------

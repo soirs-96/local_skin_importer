@@ -124,6 +124,26 @@ describe('parseChampSelectSession', () => {
     const session = parseChampSelectSession(withPuuid, staticData, -1, 'puuid-mine');
     expect(session?.myCellId).toBe(2);
     expect(session?.myChampionId).toBe(1);
+    // 无 actions(如大乱斗)时选出英雄即视为已锁定
+    expect(session?.myChampionLocked).toBe(true);
+  });
+
+  it('征召模式按 actions 里的 pick completed 判断英雄是否已锁定', () => {
+    const hovering = {
+      localPlayerCellId: 2,
+      myTeam: [{ cellId: 2, championId: 1 }],
+      theirTeam: [],
+      actions: [[{ actorCellId: 2, type: 'pick', completed: false }]]
+    };
+    expect(parseChampSelectSession(hovering, staticData, -1)?.myChampionLocked).toBe(false);
+
+    const locked = {
+      localPlayerCellId: 2,
+      myTeam: [{ cellId: 2, championId: 1 }],
+      theirTeam: [],
+      actions: [[{ actorCellId: 2, type: 'pick', completed: true }]]
+    };
+    expect(parseChampSelectSession(locked, staticData, -1)?.myChampionLocked).toBe(true);
   });
 });
 

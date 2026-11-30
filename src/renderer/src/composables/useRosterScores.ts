@@ -1,4 +1,5 @@
 import { onScopeDispose, ref, watch, type Ref } from 'vue';
+import type { PlayerGame } from '../../../shared/match';
 import type { RosterPlayer } from '../../../shared/roster';
 import { summarizeRosterScore, type RosterScore } from '../../../shared/scoring';
 
@@ -32,8 +33,8 @@ const FAIL_RETRY_MS = 60_000;
 /** 连着失败几次就放弃 —— 客户端没开的时候一直重试是白费劲。 */
 const MAX_FAILURES = 3;
 
-/** puuid → 评分。模块级 —— 组件重挂载不用重拉。 */
-const cache = new Map<string, { score: RosterScore; fetchedAt: number }>();
+/** puuid → 评分 + 近期对局明细。模块级 —— 组件重挂载不用重拉。 */
+const cache = new Map<string, { score: RosterScore; games: PlayerGame[]; fetchedAt: number }>();
 
 /** 拉失败的情况 —— 用来做退避和放弃。 */
 interface Failure {
@@ -70,6 +71,8 @@ function without(record: Record<string, boolean>, key: string): Record<string, b
 export interface RosterScores {
   /** puuid → 评分 */
   scores: Ref<Record<string, RosterScore>>;
+  /** puuid → 最近 10 局明细（团队战绩矩阵复用同一批拉取，不发重复请求） */
+  games: Ref<Record<string, PlayerGame[]>>;
   /** 正在算分的人 */
   loading: Ref<Record<string, boolean>>;
   /** 拉失败的人 */
@@ -129,6 +132,7 @@ export function describeRosterScore(
 
 export function useRosterScores(players: () => RosterPlayer[]): RosterScores {
   const scores = ref<Record<string, RosterScore>>({});
+  const games = ref<Record<string, PlayerGame[]>>({});
   const loading = ref<Record<string, boolean>>({});
   const failed = ref<Record<string, boolean>>({});
 
@@ -140,10 +144,12 @@ export function useRosterScores(players: () => RosterPlayer[]): RosterScores {
     loading.value = { ...loading.value, [puuid]: true };
     try {
       const summary = await window.api.fetchPlayerGames(puuid, 0, GAME_COUNT);
-      const score = summarizeRosterScore(summary.games);
-      cache.set(puuid, { score, fetchedAt: Date.now() });
+      const list = Array.isArray(summary?.games) ? summary.games : [];
+      const score = summarizeRosterScore(list);
+      cache.set(puuid, { score, games: list, fetchedAt: Date.now() });
       failures.delete(puuid);
       scores.value = { ...scores.value, [puuid]: score };
+      games.value = { ...games.value, [puuid]: list };
       failed.value = without(failed.value, puuid);
     } catch {
       // 拉不到就当没有 —— 界面上留个「—」,不显示一个假分数。
@@ -184,6 +190,9 @@ export function useRosterScores(players: () => RosterPlayer[]): RosterScores {
       if (!current || current.score !== hit.score.score || current.games !== hit.score.games) {
         scores.value = { ...scores.value, [puuid]: hit.score };
       }
+      if (games.value[puuid] !== hit.games) {
+        games.value = { ...games.value, [puuid]: hit.games };
+      }
       return;
     }
 
@@ -220,9 +229,10 @@ export function useRosterScores(players: () => RosterPlayer[]): RosterScores {
     // 清缓存也会清失败次数 —— 用户点了「刷新」就是想让一切重来。
     clearRosterScoreCache();
     scores.value = {};
+    games.value = {};
     failed.value = {};
     for (const player of players()) ensure(player.puuid);
   }
 
-  return { scores, loading, failed, refresh };
+  return { scores, games, loading, failed, refresh };
 }

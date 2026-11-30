@@ -96,7 +96,7 @@ describe('useRosterScores', () => {
 
     const players = ref<RosterPlayer[]>([player('puuid-1')]);
     const scope = effectScope();
-    const { scores } = scope.run(() => useRosterScores(() => players.value))!;
+    const { scores, games } = scope.run(() => useRosterScores(() => players.value))!;
 
     await vi.waitFor(() => expect(scores.value['puuid-1']).toBeDefined());
 
@@ -104,6 +104,8 @@ describe('useRosterScores', () => {
     expect(scores.value['puuid-1'].games).toBe(1);
     expect(scores.value['puuid-1'].wins).toBe(1);
     expect(scores.value['puuid-1'].positionLabel).toBe('中单');
+    expect(games.value['puuid-1']).toHaveLength(1);
+    expect(games.value['puuid-1'][0].gameId).toBe('g1');
     scope.stop();
   });
 

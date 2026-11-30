@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildChampionIndex,
+  buildItemIndex,
   matchChampion,
+  matchItem,
   normalizeChampionName,
   parseRecommendation
 } from '../recommendation';
@@ -123,5 +125,37 @@ describe('buildChampionIndex / matchChampion', () => {
 
   it('对照表是空的时候也认不出来', () => {
     expect(matchChampion('千珏', new Map())).toBeNull();
+  });
+});
+
+describe('buildItemIndex / matchItem', () => {
+  const index = buildItemIndex([
+    { id: 3157, name: '中娅沙漏' },
+    { id: 3089, name: '灭世者的死亡之帽' },
+    { id: 3118, name: '残疫' },
+    { id: 6655, name: '卢登的配枪' },
+    // 重名装备保留更小 ID（标准召唤师峡谷件优先于特殊模式副本）
+    { id: 93157, name: '中娅沙漏' }
+  ]);
+
+  it('精确匹配中文装备名并保留最小 ID', () => {
+    expect(matchItem('中娅沙漏', index)).toEqual({
+      id: 3157,
+      name: '中娅沙漏'
+    });
+  });
+
+  it('带前缀说明或括号备注时仍能识别出装备', () => {
+    expect(matchItem('核心装：中娅沙漏（保命）', index)?.id).toBe(3157);
+    expect(matchItem('第二件 - 灭世者的死亡之帽', index)?.id).toBe(3089);
+  });
+
+  it('子串兜底时优先匹配更长的装备名', () => {
+    expect(matchItem('前期先出残疫补蓝和冷却', index)?.id).toBe(3118);
+  });
+
+  it('认不出来或索引为空时返回 null', () => {
+    expect(matchItem('不存在的神话装备', index)).toBeNull();
+    expect(matchItem('中娅沙漏', new Map())).toBeNull();
   });
 });
