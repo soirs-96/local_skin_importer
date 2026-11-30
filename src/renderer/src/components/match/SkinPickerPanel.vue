@@ -91,62 +91,74 @@
             'is-selected': item.selected
           }"
         >
-          <div class="skin-thumb">
-            <img
-              v-if="thumbSrc(item) && !brokenThumbs.has(item.riotSkinId)"
-              :src="thumbSrc(item)"
-              :alt="item.name"
-              @error="onThumbError(item)"
-            />
-            <span v-else class="skin-thumb--empty">无图</span>
-            <span class="rank-chip" :class="{ 'is-top': idx === 0 && item.recommended }">
-              #{{ idx + 1 }}
-            </span>
-          </div>
-
-          <div class="skin-body">
-            <div class="skin-title-row">
-              <span class="skin-name" :title="item.name">{{ item.name }}</span>
-              <span v-if="item.recommended" class="tag tag--rec">最高推荐</span>
-              <span v-else-if="item.isDefault" class="tag tag--default">默认</span>
-              <span v-if="item.rarity" class="tag tag--rarity">{{ item.rarity }}</span>
+          <div class="skin-card-main">
+            <div class="skin-thumb">
+              <img
+                v-if="thumbSrc(item) && !brokenThumbs.has(item.riotSkinId)"
+                :src="thumbSrc(item)"
+                :alt="item.name"
+                @error="onThumbError(item)"
+              />
+              <span v-else class="skin-thumb--empty">无图</span>
+              <span class="rank-chip" :class="{ 'is-top': idx === 0 && item.recommended }">
+                #{{ idx + 1 }}
+              </span>
             </div>
 
-            <div class="score-row">
-              <template v-if="hasRating(item)">
-                <span class="score-num">{{ formatTen(item.avgScore) }}</span>
-                <span class="score-tier" :style="{ color: tierOf(item.avgScore).color }">
-                  {{ tierOf(item.avgScore).label }}
+            <div class="skin-body">
+              <div class="skin-title-row">
+                <span class="skin-name" :title="item.name">{{ item.name }}</span>
+                <span v-if="item.recommended" class="tag tag--rec">最高推荐</span>
+                <span v-else-if="item.isDefault" class="tag tag--default">默认</span>
+                <span v-if="item.rarity" class="tag tag--rarity">{{ item.rarity }}</span>
+              </div>
+
+              <div class="score-row">
+                <template v-if="hasRating(item)">
+                  <span class="score-num">{{ formatTen(item.avgScore) }}</span>
+                  <span class="score-tier" :style="{ color: tierOf(item.avgScore).color }">
+                    {{ tierOf(item.avgScore).label }}
+                  </span>
+                  <span class="score-count">{{ item.totalCount }} 人评</span>
+                </template>
+                <span v-else class="score-empty">暂无社区评分</span>
+
+                <span v-if="item.myAvgScore !== null" class="my-score">
+                  我评 {{ formatTen(item.myAvgScore) }}
                 </span>
-                <span class="score-count">{{ item.totalCount }} 人评</span>
-              </template>
-              <span v-else class="score-empty">暂无社区评分</span>
+              </div>
 
-              <span v-if="item.myAvgScore !== null" class="my-score">
-                我评 {{ formatTen(item.myAvgScore) }}
-              </span>
+              <div v-if="hasRating(item)" class="dim-row">
+                <span v-for="dim in dimList(item)" :key="dim.key" class="dim-item">
+                  {{ dim.label }} {{ dim.value }}
+                </span>
+              </div>
             </div>
 
-            <div v-if="hasRating(item)" class="dim-row">
-              <span v-for="dim in dimList(item)" :key="dim.key" class="dim-item">
-                {{ dim.label }} {{ dim.value }}
-              </span>
+            <div class="skin-action">
+              <span v-if="item.selected" class="equipped-tag">已装备</span>
+              <el-button
+                v-else
+                size="small"
+                :type="item.recommended ? 'primary' : 'default'"
+                :class="item.recommended ? 'equip-btn--rec' : 'hx-gold equip-btn'"
+                :loading="equippingId === item.riotSkinId"
+                :disabled="equippingId !== null && equippingId !== item.riotSkinId"
+                @click="onEquip(item)"
+              >
+                装备
+              </el-button>
             </div>
           </div>
 
-          <div class="skin-action">
-            <span v-if="item.selected" class="equipped-tag">已装备</span>
-            <el-button
-              v-else
-              size="small"
-              :type="item.recommended ? 'primary' : 'default'"
-              :class="item.recommended ? 'equip-btn--rec' : 'hx-gold equip-btn'"
-              :loading="equippingId === item.riotSkinId"
-              :disabled="equippingId !== null && equippingId !== item.riotSkinId"
-              @click="onEquip(item)"
-            >
-              装备
-            </el-button>
+          <!-- #1 最高推荐皮肤：社区精选短评摘录 -->
+          <div
+            v-if="idx === 0 && item.recommended && item.topComment"
+            class="top-comment-bar"
+            :title="item.topComment"
+          >
+            <span class="comment-badge">精选短评</span>
+            <span class="comment-excerpt">「{{ item.topComment }}」</span>
           </div>
         </div>
       </div>
@@ -435,12 +447,48 @@ async function onEquip(item: SkinPickerItem): Promise<void> {
 
 .skin-card {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 7px;
   padding: 9px 10px;
   background: var(--hx-panel-2);
   border: 1px solid var(--hx-line);
   transition: border-color 0.12s;
+}
+
+.skin-card-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.top-comment-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--hx-line);
+  min-width: 0;
+}
+
+.comment-badge {
+  flex-shrink: 0;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--hx-gold-bright);
+  border: 1px solid var(--hx-line-strong);
+  background: var(--hx-tint-gold-soft);
+}
+
+.comment-excerpt {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--hx-text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .skin-card.is-recommended {

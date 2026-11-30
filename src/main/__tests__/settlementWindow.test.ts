@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SETTLEMENT_CHANNEL } from '../../shared/settlement';
 import type { LocalSettlement } from '../../shared/settlement';
-import { SECONDARY_WINDOW_TAB_CHANNEL } from '../../shared/skinPicker';
+import {
+  SECONDARY_WINDOW_COLLAPSED_CHANNEL,
+  SECONDARY_WINDOW_TAB_CHANNEL
+} from '../../shared/skinPicker';
 
 type Listener = (...args: unknown[]) => void;
 
 interface MockWinInstance {
   options: Record<string, unknown>;
+  bounds: { x: number; y: number; width: number; height: number };
   destroyed: boolean;
   minimized: boolean;
   onceListeners: Map<string, Listener[]>;
@@ -20,6 +24,10 @@ interface MockWinInstance {
   close: ReturnType<typeof vi.fn>;
   destroy: ReturnType<typeof vi.fn>;
   setAlwaysOnTop: ReturnType<typeof vi.fn>;
+  getBounds: ReturnType<typeof vi.fn>;
+  setBounds: ReturnType<typeof vi.fn>;
+  setMinimumSize: ReturnType<typeof vi.fn>;
+  setResizable: ReturnType<typeof vi.fn>;
   loadURL: ReturnType<typeof vi.fn>;
   loadFile: ReturnType<typeof vi.fn>;
   once: ReturnType<typeof vi.fn>;
@@ -38,6 +46,7 @@ const mocks = vi.hoisted(() => {
 
   class MockBrowserWindow {
     options: Record<string, unknown>;
+    bounds: { x: number; y: number; width: number; height: number };
     destroyed = false;
     minimized = false;
     onceListeners = new Map<string, Listener[]>();
@@ -59,6 +68,12 @@ const mocks = vi.hoisted(() => {
       this.emit('closed');
     });
     setAlwaysOnTop = vi.fn();
+    getBounds = vi.fn(() => ({ ...this.bounds }));
+    setBounds = vi.fn((next: { x: number; y: number; width: number; height: number }) => {
+      this.bounds = { ...next };
+    });
+    setMinimumSize = vi.fn();
+    setResizable = vi.fn();
     loadURL = vi.fn();
     loadFile = vi.fn();
     once = vi.fn((event: string, cb: Listener) => {
@@ -79,6 +94,12 @@ const mocks = vi.hoisted(() => {
 
     constructor(options: Record<string, unknown>) {
       this.options = options;
+      this.bounds = {
+        x: Number(options.x ?? 0),
+        y: Number(options.y ?? 0),
+        width: Number(options.width ?? 460),
+        height: Number(options.height ?? 620)
+      };
       created.push(this as unknown as MockWinInstance);
     }
 
@@ -104,10 +125,17 @@ vi.mock('electron', () => ({
 }));
 
 import {
+  MINI_ORB_EDGE_MARGIN,
+  MINI_ORB_SIZE,
   SETTLEMENT_WINDOW_HEIGHT,
   SETTLEMENT_WINDOW_MARGIN,
   SETTLEMENT_WINDOW_WIDTH,
+  computeCollapsedOrbBounds,
+  computeExpandedBounds,
   computeSettlementWindowPosition,
+  computeSnapToEdgeBounds,
+  isLiveInGameSnapshot,
+  isLoadingPhaseSnapshot,
   settlementWindow
 } from '../settlementWindow';
 
@@ -144,11 +172,16 @@ describe('settlementWindow', () => {
     expect(pos).toEqual({ x: 20, y: 10 });
   });
 
-  it('creates a frameless always-on-top window loading /settlement hash route', () => {
+  it('creates a frameless transparent always-on-top window loading /settlement hash route', () => {
     settlementWindow.open();
     expect(mocks.created).toHaveLength(1);
     const win = mocks.created[0];
     expect(win.options.frame).toBe(false);
+    expect(win.options.transparent).toBe(true);
+    expect(win.options.backgroundColor).toBe('#00000000');
+    expect(win.options.hasShadow).toBe(false);
+    expect(win.options.thickFrame).toBe(false);
+    expect(win.options.resizable).toBe(false);
     expect(win.options.alwaysOnTop).toBe(true);
     expect(win.loadFile).toHaveBeenCalledWith(expect.stringContaining('index.html'), {
       hash: '/settlement'
@@ -178,11 +211,19 @@ describe('settlementWindow', () => {
   });
 
   it('toggles alwaysOnTop state and persists it across re-opens', () => {
-    expect(settlementWindow.getState()).toEqual({ pinned: true, activeTab: 'settlement' });
+    expect(settlementWindow.getState()).toEqual({
+      pinned: true,
+      activeTab: 'lobby-prep',
+      collapsed: false
+    });
     settlementWindow.open();
     const first = mocks.created[0];
 
-    expect(settlementWindow.setPinned(false)).toEqual({ pinned: false, activeTab: 'settlement' });
+    expect(settlementWindow.setPinned(false)).toEqual({
+      pinned: false,
+      activeTab: 'lobby-prep',
+      collapsed: false
+    });
     expect(first.setAlwaysOnTop).toHaveBeenCalledWith(false);
 
     settlementWindow.close();
@@ -276,8 +317,8 @@ describe('settlementWindow', () => {
     expect(endWin.close).not.toHaveBeenCalled();
   });
 
-  it('auto-pops ai-recommend on unlocked champ_select, switches to skin-picker on lock, and hides on leave', () => {
-    const makeSnap = (state: 'champ_select' | 'lobby' | 'in_game', locked = false) => ({
+  it('auto-pops ai-recommend on unlocked champ_select, switches to skin-picker once on lock, and hides on leave', () => {
+    const makeSnap = (state: 'idle' | 'champ_select' | 'lobby' | 'in_game', locked = false) => ({
       state,
       summoner: null,
       live: null,
@@ -304,6 +345,12 @@ describe('settlementWindow', () => {
       updatedAt: 1
     });
 
+    // 客户端刚连上(idle → lobby) → 默认停留在「大厅备战」
+    settlementWindow.handleMatchSnapshot(makeSnap('idle'));
+    settlementWindow.handleMatchSnapshot(makeSnap('lobby'));
+    expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
+    expect(mocks.created).toHaveLength(0);
+
     // 进入选人且未锁英雄 → 不抢焦点自动弹出「AI 推荐」
     settlementWindow.handleMatchSnapshot(makeSnap('champ_select', false));
     expect(mocks.created).toHaveLength(1);
@@ -318,21 +365,155 @@ describe('settlementWindow', () => {
     expect(mocks.created).toHaveLength(1);
 
     // 锁定英雄 → 无缝切到「选皮推荐」
-    settlementWindow.handleChampionLocked();
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', true));
     expect(settlementWindow.getState().activeTab).toBe('skin-picker');
     expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'skin-picker');
 
-    // 离开选人回到大厅 → 自动收起
+    // 同一锁定英雄重复轮询 / 回调不再强切,保证玩家可手动切回「AI 推荐」抄天赋出装
+    win.webContents.send.mockClear();
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', true));
+    settlementWindow.handleChampionLocked(103);
+    expect(win.webContents.send).not.toHaveBeenCalled();
+
+    // 离开选人回到大厅 → 自动收起且下次默认落位「大厅备战」
     settlementWindow.handleMatchSnapshot(makeSnap('lobby', false));
     expect(win.close).toHaveBeenCalledTimes(1);
+    expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
 
     // 下一轮选人未锁英雄 → 再次弹出「AI 推荐」
     settlementWindow.handleMatchSnapshot(makeSnap('champ_select', false));
     expect(mocks.created).toHaveLength(2);
     expect(settlementWindow.getState().activeTab).toBe('ai-recommend');
 
-    // 离开选人时即便停在「AI 推荐」也会自动收起
-    settlementWindow.handleMatchSnapshot(makeSnap('lobby', false));
+    // 离开选人进入对局 → 自动收起释放画面视野
+    settlementWindow.handleMatchSnapshot(makeSnap('in_game', false));
     expect(mocks.created[1].close).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps window open for GameStart / 0s loading scout, then strictly closes once live gameTime > 0', () => {
+    const base = {
+      summoner: null,
+      champSelect: null,
+      ranked: [],
+      recent: null,
+      mastery: [],
+      rankedSource: null,
+      wsStatus: 'connected' as const,
+      lastError: null,
+      updatedAt: 1
+    };
+
+    const champSnap = {
+      ...base,
+      state: 'champ_select' as const,
+      live: null,
+      gameflowPhase: 'ChampSelect',
+      champSelect: {
+        myTeam: [],
+        theirTeam: [],
+        myRole: 'MIDDLE',
+        myChampionId: 103,
+        myChampionLocked: true,
+        mySkinId: 0,
+        mySelectedSkinId: -1,
+        myCellId: 1,
+        bannedChampions: []
+      }
+    };
+    const loadingGameStartSnap = {
+      ...base,
+      state: 'lobby' as const,
+      live: null,
+      gameflowPhase: 'GameStart'
+    };
+    const loadingZeroFrameSnap = {
+      ...base,
+      state: 'in_game' as const,
+      live: { summonerName: 'Me', currentGold: 500, gameTime: 0, gameMode: 'CLASSIC' },
+      gameflowPhase: 'InProgress'
+    };
+    const liveRiftSnap = {
+      ...base,
+      state: 'in_game' as const,
+      live: { summonerName: 'Me', currentGold: 500, gameTime: 4.5, gameMode: 'CLASSIC' },
+      gameflowPhase: 'InProgress'
+    };
+
+    expect(isLoadingPhaseSnapshot(loadingGameStartSnap)).toBe(true);
+    expect(isLoadingPhaseSnapshot(loadingZeroFrameSnap)).toBe(true);
+    expect(isLoadingPhaseSnapshot(liveRiftSnap)).toBe(false);
+    expect(isLiveInGameSnapshot(loadingZeroFrameSnap)).toBe(false);
+    expect(isLiveInGameSnapshot(liveRiftSnap)).toBe(true);
+
+    // 选人锁定 → 打开副窗口
+    settlementWindow.handleMatchSnapshot(champSnap);
+    expect(mocks.created).toHaveLength(1);
+    const win = mocks.created[0];
+
+    // 切入 GameStart 读条加载期 → 保持打开展示战力透视，绝不误关
+    settlementWindow.handleMatchSnapshot(loadingGameStartSnap);
+    expect(win.close).not.toHaveBeenCalled();
+
+    // 刚进入 InProgress 但 2999 仍为 gameTime = 0 → 继续保持打开
+    settlementWindow.handleMatchSnapshot(loadingZeroFrameSnap);
+    expect(win.close).not.toHaveBeenCalled();
+
+    // 检测到 2999 返回 gameTime > 0（正式进入召唤师峡谷）→ 立刻零遮挡自动关闭
+    settlementWindow.handleMatchSnapshot(liveRiftSnap);
+    expect(win.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('collapses to 56x56 edge-snapped Mini Orb, drags/snaps cleanly, and auto-expands on lock or settlement', () => {
+    const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
+    const collapsedLeft = computeCollapsedOrbBounds(
+      { x: 100, y: 200, width: 460, height: 620 },
+      workArea
+    );
+    expect(collapsedLeft.x).toBe(MINI_ORB_EDGE_MARGIN);
+    expect(collapsedLeft.width).toBe(MINI_ORB_SIZE);
+    expect(collapsedLeft.height).toBe(MINI_ORB_SIZE);
+
+    const snappedRight = computeSnapToEdgeBounds(
+      { x: 1400, y: 500, width: MINI_ORB_SIZE, height: MINI_ORB_SIZE },
+      workArea
+    );
+    expect(snappedRight.x).toBe(1920 - MINI_ORB_SIZE - MINI_ORB_EDGE_MARGIN);
+
+    const expanded = computeExpandedBounds(null, snappedRight, workArea);
+    expect(expanded.width).toBe(SETTLEMENT_WINDOW_WIDTH);
+    expect(expanded.height).toBe(SETTLEMENT_WINDOW_HEIGHT);
+
+    // 打开完整副窗口并折叠为 56×56 悬浮球
+    settlementWindow.open({ focus: true, tab: 'lobby-prep' });
+    const win = mocks.created[0];
+    const collapsedState = settlementWindow.setCollapsed(true);
+    expect(collapsedState.collapsed).toBe(true);
+    expect(win.setResizable).toHaveBeenCalledWith(false);
+    expect(win.setMinimumSize).toHaveBeenCalledWith(MINI_ORB_SIZE, MINI_ORB_SIZE);
+    expect(win.bounds.width).toBe(MINI_ORB_SIZE);
+    expect(win.bounds.height).toBe(MINI_ORB_SIZE);
+    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_COLLAPSED_CHANNEL, true);
+
+    // 拖拽到左侧附近并贴边
+    settlementWindow.moveOrb(120, 300);
+    expect(win.bounds).toEqual({ x: 120, y: 300, width: MINI_ORB_SIZE, height: MINI_ORB_SIZE });
+    settlementWindow.snapOrbToEdge();
+    expect(win.bounds.x).toBe(MINI_ORB_EDGE_MARGIN);
+
+    // 选人锁定英雄 → 自动恢复为 460×620 完整伴侣卡片并切到「选皮推荐」
+    settlementWindow.handleChampionLocked(103);
+    expect(settlementWindow.getState().collapsed).toBe(false);
+    expect(settlementWindow.getState().activeTab).toBe('skin-picker');
+    expect(win.bounds.width).toBe(SETTLEMENT_WINDOW_WIDTH);
+    expect(win.bounds.height).toBe(SETTLEMENT_WINDOW_HEIGHT);
+    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_COLLAPSED_CHANNEL, false);
+
+    // 再次折叠后触发局末结算 → 也自动恢复为完整卡片并切到「局末打分」
+    settlementWindow.setCollapsed(true);
+    expect(settlementWindow.getState().collapsed).toBe(true);
+    settlementWindow.handleSettlement(makeSettlement('game-orb-end'));
+    expect(settlementWindow.getState().collapsed).toBe(false);
+    expect(settlementWindow.getState().activeTab).toBe('settlement');
+    expect(win.bounds.width).toBe(SETTLEMENT_WINDOW_WIDTH);
   });
 });

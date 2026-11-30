@@ -253,3 +253,62 @@ export async function submitSkinRating(
   const stats = await fetchSkinRatingStats(payload.skinId);
   return { stats, savedContent };
 }
+
+/**
+ * 拉取某款皮肤的首条社区精选短评摘录(供选人阶段 #1 推荐皮肤展示)。
+ *
+ * 优先走鉴赏官锐评端点 `/api/ratings/curated`,若无数据或后端暂未放行桌面端 token
+ * 则静默降级至 `/api/ratings`,任何异常均返回 null,绝不阻塞选皮主链路。
+ */
+export async function fetchSkinTopComment(skinId: number): Promise<string | null> {
+  if (!Number.isFinite(skinId) || skinId <= 0) return null;
+  let headers: Record<string, string>;
+  try {
+    headers = await authHeaders();
+  } catch {
+    return null;
+  }
+
+  const pickFirstContent = (records: Record<string, unknown>[] | undefined): string | null => {
+    for (const row of records ?? []) {
+      const text = str(row.content)?.replace(/\s+/g, ' ').trim();
+      if (text) return text;
+    }
+    return null;
+  };
+
+  try {
+    const { data } = await axios.get<BackendEnvelope<PagePayload>>(
+      `${BACKEND_BASE_URL}/api/ratings/curated`,
+      {
+        timeout: RATING_TIMEOUT_MS,
+        params: { skinId, page: 1, size: 1 },
+        headers
+      }
+    );
+    if (data.code === 200 && data.data) {
+      const curated = pickFirstContent(data.data.records);
+      if (curated) return curated;
+    }
+  } catch {
+    // 降级走普通评分列表
+  }
+
+  try {
+    const { data } = await axios.get<BackendEnvelope<PagePayload>>(
+      `${BACKEND_BASE_URL}/api/ratings`,
+      {
+        timeout: RATING_TIMEOUT_MS,
+        params: { skinId, page: 1, size: 5 },
+        headers
+      }
+    );
+    if (data.code === 200 && data.data) {
+      return pickFirstContent(data.data.records);
+    }
+  } catch {
+    // 静默忽略
+  }
+
+  return null;
+}

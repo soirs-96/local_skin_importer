@@ -1,5 +1,23 @@
 <template>
-  <div class="settlement-window">
+  <!-- 边缘贴靠 Mini 悬浮球模式（56×56 无边框海克斯鎏金圆形悬浮球） -->
+  <div v-if="collapsed" class="mini-orb-shell">
+    <button
+      type="button"
+      class="mini-orb"
+      :class="`is-${orbStatus}`"
+      :title="orbTooltip"
+      @mousedown="onOrbMouseDown"
+    >
+      <span class="orb-ring" />
+      <span class="orb-core">
+        <span class="orb-emblem" />
+      </span>
+      <span class="orb-indicator" :class="`is-${orbStatus}`" />
+    </button>
+  </div>
+
+  <!-- 完整 460×620 全生命周期对局伴侣卡片 -->
+  <div v-else class="settlement-window">
     <header class="titlebar">
       <div class="titlebar-left">
         <span class="hx-diamond" />
@@ -7,17 +25,26 @@
           <button
             type="button"
             class="tab-btn"
-            :class="{ 'is-active': activeTab === 'ai-recommend' }"
-            @click="activeTab = 'ai-recommend'"
+            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'lobby-prep' }"
+            @click="selectTab('lobby-prep')"
           >
-            <span>BP 教练</span>
-            <span v-if="inChampSelect" class="tab-dot tab-dot--blue" />
+            <span>大厅备战</span>
+            <span v-if="inLobbyPhase" class="tab-dot tab-dot--blue" />
           </button>
           <button
             type="button"
             class="tab-btn"
-            :class="{ 'is-active': activeTab === 'skin-picker' }"
-            @click="activeTab = 'skin-picker'"
+            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'ai-recommend' }"
+            @click="selectTab('ai-recommend')"
+          >
+            <span>AI 推荐</span>
+            <span v-if="inChampSelect && !isChampLocked" class="tab-dot tab-dot--blue" />
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'skin-picker' }"
+            @click="selectTab('skin-picker')"
           >
             <span>选皮推荐</span>
             <span v-if="pickerSnapshot.active" class="tab-dot tab-dot--blue" />
@@ -25,8 +52,8 @@
           <button
             type="button"
             class="tab-btn"
-            :class="{ 'is-active': activeTab === 'settlement' }"
-            @click="activeTab = 'settlement'"
+            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'settlement' }"
+            @click="selectTab('settlement')"
           >
             <span>局末打分</span>
             <span v-if="hasQueuedNext || view !== null" class="tab-dot tab-dot--gold" />
@@ -45,13 +72,21 @@
           <span class="pin-dot" />
           <span>{{ pinned ? '置顶' : '未顶' }}</span>
         </button>
+        <button
+          type="button"
+          class="win-btn win-btn--collapse"
+          title="折叠为边缘 Mini 悬浮球"
+          @click="collapseToOrb"
+        >
+          —
+        </button>
         <button type="button" class="win-btn win-btn--close" title="关闭窗口" @click="closeWindow">
           ×
         </button>
       </div>
     </header>
 
-    <div v-if="activeTab === 'settlement' && hasQueuedNext" class="queued-bar">
+    <div v-if="!loadingScoutVisible && activeTab === 'settlement' && hasQueuedNext" class="queued-bar">
       <span>检测到新一局已结束</span>
       <el-button size="small" text class="queued-btn" @click="loadLatestSettlement">
         切换到新对局
@@ -59,8 +94,17 @@
     </div>
 
     <main class="body">
+      <!-- 读条加载期临时战力透视浮层（进入峡谷检测到 2999 帧数据后自动隐藏整个副窗口） -->
+      <LoadingScoutPanel
+        v-if="loadingScoutVisible"
+        :mastery="matchSnapshot?.mastery ?? []"
+        @dismiss="loadingDismissed = true"
+      />
+
+      <LobbyPrepPanel v-else-if="activeTab === 'lobby-prep'" />
+
       <AiRecommendPanel
-        v-if="activeTab === 'ai-recommend'"
+        v-else-if="activeTab === 'ai-recommend'"
         :champ-select="matchSnapshot?.champSelect ?? null"
       />
 
@@ -104,11 +148,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
-import { ElMessage } from 'element-plus';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { ElMessage, ElNotification } from 'element-plus';
+import LoadingScoutPanel from '../components/match/LoadingScoutPanel.vue';
+import LobbyPrepPanel from '../components/match/LobbyPrepPanel.vue';
 import AiRecommendPanel from '../components/match/AiRecommendPanel.vue';
 import SkinPickerPanel from '../components/match/SkinPickerPanel.vue';
 import SkinRatingPanel from '../components/match/SkinRatingPanel.vue';
+import { isLoadingPhase } from '../composables/loadingScoutLogic';
+import { useAutoAccept } from '../composables/useAutoAccept';
 import { useTheme } from '../composables/useTheme';
 import type { MatchSnapshot } from '../../../shared/match';
 import type { LocalSettlement, SettlementView } from '../../../shared/settlement';
@@ -122,12 +170,57 @@ import {
 // 确保副窗口激活主题响应式与跨窗口 storage 同步
 useTheme();
 
-const activeTab = ref<SecondaryWindowTab>('settlement');
-const pinned = ref(true);
+const { enabled: autoAcceptEnabled } = useAutoAccept();
 
-// ---- 对局状态(供 AI 推荐标签页显示当前位置与选人进度) -----------------------
+const activeTab = ref<SecondaryWindowTab>('lobby-prep');
+const pinned = ref(true);
+const collapsed = ref(false);
+
+// ---- 对局状态(供大厅备战 / AI 推荐 / 加载期战力透视共用) --------------------
 const matchSnapshot = shallowRef<MatchSnapshot | null>(null);
+const inLobbyPhase = computed<boolean>(() => matchSnapshot.value?.state === 'lobby');
 const inChampSelect = computed<boolean>(() => matchSnapshot.value?.state === 'champ_select');
+const isChampLocked = computed<boolean>(
+  () => matchSnapshot.value?.champSelect?.myChampionLocked === true
+);
+const inLoadingPhase = computed<boolean>(() => isLoadingPhase(matchSnapshot.value));
+const loadingDismissed = ref(false);
+const loadingScoutVisible = computed<boolean>(
+  () => inLoadingPhase.value && !loadingDismissed.value
+);
+
+watch(inLoadingPhase, (loading, prev) => {
+  if (loading && !prev) {
+    loadingDismissed.value = false;
+  }
+});
+
+function applyOrbTransparency(isCollapsed: boolean): void {
+  const root = document.documentElement;
+  const body = document.body;
+  const appEl = document.getElementById('app');
+  root.classList.toggle('hx-orb-mode', isCollapsed);
+  body.classList.toggle('hx-orb-mode', isCollapsed);
+  if (isCollapsed) {
+    // 折叠为 56×56 悬浮球时立刻清掉残留的全局 Toast/通知，防止在极窄窗口内被挤压盖住圆球
+    ElMessage.closeAll();
+    ElNotification.closeAll();
+    root.style.setProperty('background', 'transparent', 'important');
+    body.style.setProperty('background', 'transparent', 'important');
+    appEl?.style.setProperty('background', 'transparent', 'important');
+  } else {
+    root.style.removeProperty('background');
+    body.style.removeProperty('background');
+    appEl?.style.removeProperty('background');
+  }
+}
+
+watch(collapsed, applyOrbTransparency, { immediate: true });
+
+function selectTab(tab: SecondaryWindowTab): void {
+  loadingDismissed.value = true;
+  activeTab.value = tab;
+}
 
 // ---- 局末结算状态 -----------------------------------------------------------
 const view = shallowRef<SettlementView | null>(null);
@@ -195,7 +288,30 @@ async function onRefreshPicker(): Promise<void> {
   }
 }
 
-// ---- 窗口控制 ---------------------------------------------------------------
+// ---- 窗口控制与 Mini 悬浮球交互 ---------------------------------------------
+const orbStatus = computed<'gold' | 'cyan' | 'idle'>(() => {
+  if (
+    inChampSelect.value ||
+    inLoadingPhase.value ||
+    hasQueuedNext.value ||
+    (activeTab.value === 'settlement' && view.value !== null)
+  ) {
+    return 'gold';
+  }
+  if (autoAcceptEnabled.value) return 'cyan';
+  return 'idle';
+});
+
+const orbTooltip = computed<string>(() => {
+  if (inLoadingPhase.value) return '加载期十人战力就绪 · 点击展开';
+  if (inChampSelect.value) return '选人阶段待处理 · 点击展开';
+  if (hasQueuedNext.value || (activeTab.value === 'settlement' && view.value !== null)) {
+    return '局末打分待处理 · 点击展开';
+  }
+  if (autoAcceptEnabled.value) return '自动接局已开启 · 拖拽贴边 / 点击展开';
+  return 'LOL 皮肤助手 · 拖拽贴边 / 点击展开';
+});
+
 async function togglePin(): Promise<void> {
   try {
     const next = await window.api.setSettlementWindowPinned(!pinned.value);
@@ -203,6 +319,87 @@ async function togglePin(): Promise<void> {
   } catch (e: unknown) {
     console.warn('toggle settlement pin failed', e);
   }
+}
+
+async function collapseToOrb(): Promise<void> {
+  ElMessage.closeAll();
+  ElNotification.closeAll();
+  try {
+    const next = await window.api.setSettlementWindowCollapsed(true);
+    collapsed.value = next.collapsed === true;
+  } catch (e: unknown) {
+    console.warn('collapse settlement window failed', e);
+  }
+}
+
+async function expandFromOrb(): Promise<void> {
+  try {
+    const next = await window.api.setSettlementWindowCollapsed(false);
+    collapsed.value = next.collapsed === true;
+  } catch (e: unknown) {
+    console.warn('expand settlement window failed', e);
+  }
+}
+
+// Mini 悬浮球拖拽 + 松手自动贴边 + 轻点展开
+let dragStartX = 0;
+let dragStartY = 0;
+let dragOriginWinX = 0;
+let dragOriginWinY = 0;
+let orbDragged = false;
+let dragRafId: number | null = null;
+let pendingOrbPos: { x: number; y: number } | null = null;
+
+function flushOrbMove(): void {
+  dragRafId = null;
+  if (!pendingOrbPos) return;
+  const { x, y } = pendingOrbPos;
+  pendingOrbPos = null;
+  void window.api.moveSettlementOrb(x, y);
+}
+
+function onOrbMouseMove(event: MouseEvent): void {
+  const dx = event.screenX - dragStartX;
+  const dy = event.screenY - dragStartY;
+  if (!orbDragged && Math.hypot(dx, dy) > 4) {
+    orbDragged = true;
+  }
+  if (!orbDragged) return;
+  pendingOrbPos = { x: dragOriginWinX + dx, y: dragOriginWinY + dy };
+  if (dragRafId === null) {
+    dragRafId = window.requestAnimationFrame(flushOrbMove);
+  }
+}
+
+function cleanupOrbDrag(): void {
+  window.removeEventListener('mousemove', onOrbMouseMove);
+  window.removeEventListener('mouseup', onOrbMouseUp);
+  if (dragRafId !== null) {
+    window.cancelAnimationFrame(dragRafId);
+    dragRafId = null;
+  }
+  pendingOrbPos = null;
+}
+
+function onOrbMouseUp(): void {
+  const wasDragged = orbDragged;
+  cleanupOrbDrag();
+  if (wasDragged) {
+    void window.api.snapSettlementOrb();
+  } else {
+    void expandFromOrb();
+  }
+}
+
+function onOrbMouseDown(event: MouseEvent): void {
+  if (event.button !== 0) return;
+  dragStartX = event.screenX;
+  dragStartY = event.screenY;
+  dragOriginWinX = window.screenX;
+  dragOriginWinY = window.screenY;
+  orbDragged = false;
+  window.addEventListener('mousemove', onOrbMouseMove);
+  window.addEventListener('mouseup', onOrbMouseUp);
 }
 
 function closeWindow(): void {
@@ -217,15 +414,28 @@ async function onDismiss(): Promise<void> {
   closeWindow();
 }
 
-async function onSubmitted(): Promise<void> {
-  ElMessage.success('评分已提交');
+let closeAfterSubmitTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function onSubmitted(payload?: { curatedBonus?: boolean }): Promise<void> {
+  const curatedBonus = payload?.curatedBonus === true;
+  ElMessage.success(
+    curatedBonus ? '锐评已同步至小程序精选区 · 鉴赏经验 +50 EXP' : '评分已提交'
+  );
   if (hasQueuedNext.value) {
     await loadLatestSettlement();
     return;
   }
-  window.setTimeout(() => {
-    closeWindow();
-  }, 450);
+  if (closeAfterSubmitTimer) {
+    clearTimeout(closeAfterSubmitTimer);
+  }
+  // 命中 20 字精选锐评时多停留片刻，让玩家完整看到 +50 EXP 正反馈横幅
+  closeAfterSubmitTimer = setTimeout(
+    () => {
+      closeAfterSubmitTimer = null;
+      closeWindow();
+    },
+    curatedBonus ? 2400 : 900
+  );
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -238,6 +448,7 @@ let unsubMatch: (() => void) | null = null;
 let unsubSettlement: (() => void) | null = null;
 let unsubPicker: (() => void) | null = null;
 let unsubTab: (() => void) | null = null;
+let unsubCollapsed: (() => void) | null = null;
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown);
@@ -245,6 +456,7 @@ onMounted(async () => {
     const winState = await window.api.getSettlementWindowState();
     pinned.value = winState.pinned;
     activeTab.value = winState.activeTab;
+    collapsed.value = winState.collapsed === true;
   } catch (e: unknown) {
     console.warn('get settlement window state failed', e);
   }
@@ -274,18 +486,171 @@ onMounted(async () => {
   unsubTab = window.api.onSecondaryWindowTab((tab) => {
     activeTab.value = tab;
   });
+  unsubCollapsed = window.api.onSecondaryWindowCollapsed((next) => {
+    collapsed.value = next;
+  });
 });
 
 onBeforeUnmount(() => {
+  cleanupOrbDrag();
+  applyOrbTransparency(false);
+  if (closeAfterSubmitTimer) {
+    clearTimeout(closeAfterSubmitTimer);
+    closeAfterSubmitTimer = null;
+  }
   window.removeEventListener('keydown', onKeydown);
   unsubMatch?.();
   unsubSettlement?.();
   unsubPicker?.();
   unsubTab?.();
+  unsubCollapsed?.();
 });
 </script>
 
 <style scoped>
+/* ---- 56×56 边缘贴靠海克斯鎏金圆形悬浮球 ---- */
+.mini-orb-shell {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  overflow: hidden;
+  user-select: none;
+}
+
+.mini-orb {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--hx-gold-bright);
+  background: radial-gradient(circle at 32% 28%, #1f2c3c 0%, #091018 72%, #05070a 100%);
+  box-shadow:
+    0 0 10px var(--hx-gold-glow),
+    inset 0 0 8px rgba(245, 211, 117, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  transition:
+    transform 0.14s,
+    box-shadow 0.14s;
+}
+
+.mini-orb:hover {
+  transform: scale(1.04);
+}
+
+.mini-orb:active {
+  cursor: grabbing;
+  transform: scale(0.97);
+}
+
+.mini-orb.is-cyan {
+  border-color: var(--hx-blue-bright);
+  box-shadow:
+    0 0 12px var(--hx-blue-glow),
+    inset 0 0 10px rgba(53, 184, 232, 0.3);
+  animation: orb-breath-cyan 2s ease-in-out infinite;
+}
+
+.mini-orb.is-gold {
+  border-color: var(--hx-gold-bright);
+  box-shadow:
+    0 0 14px var(--hx-gold-glow),
+    inset 0 0 10px rgba(245, 211, 117, 0.35);
+  animation: orb-breath-gold 1.6s ease-in-out infinite;
+}
+
+@keyframes orb-breath-cyan {
+  0%,
+  100% {
+    box-shadow:
+      0 0 8px var(--hx-blue-glow),
+      inset 0 0 8px rgba(53, 184, 232, 0.25);
+  }
+  50% {
+    box-shadow:
+      0 0 16px var(--hx-blue-glow),
+      inset 0 0 12px rgba(110, 211, 246, 0.45);
+  }
+}
+
+@keyframes orb-breath-gold {
+  0%,
+  100% {
+    box-shadow:
+      0 0 8px var(--hx-gold-glow),
+      inset 0 0 8px rgba(245, 211, 117, 0.25);
+  }
+  50% {
+    box-shadow:
+      0 0 16px var(--hx-gold-glow),
+      inset 0 0 12px rgba(245, 211, 117, 0.5);
+  }
+}
+
+.orb-ring {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1px solid rgba(200, 170, 110, 0.4);
+  pointer-events: none;
+}
+
+.orb-core {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 211, 117, 0.22), transparent 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.orb-emblem {
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--hx-gold-bright);
+  background: linear-gradient(135deg, var(--hx-gold-bright), var(--hx-gold-deep));
+  box-shadow: 0 0 6px var(--hx-gold-glow);
+}
+
+.mini-orb.is-cyan .orb-emblem {
+  border-color: var(--hx-blue-bright);
+  background: linear-gradient(135deg, var(--hx-blue-bright), var(--hx-blue-deep));
+  box-shadow: 0 0 8px var(--hx-blue-glow);
+}
+
+.orb-indicator {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid #070b11;
+  background: var(--hx-text-faint);
+  pointer-events: none;
+}
+
+.orb-indicator.is-cyan {
+  background: var(--hx-blue-bright);
+  box-shadow: 0 0 6px var(--hx-blue-glow);
+}
+
+.orb-indicator.is-gold {
+  background: var(--hx-gold-bright);
+  box-shadow: 0 0 6px var(--hx-gold-glow);
+}
+
 .settlement-window {
   height: 100vh;
   display: flex;
@@ -320,7 +685,7 @@ onBeforeUnmount(() => {
 .tabs {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   -webkit-app-region: no-drag;
 }
 
@@ -329,12 +694,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 6px;
   background: transparent;
   border: 1px solid transparent;
   color: var(--hx-text-dim);
   font-size: 11px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -415,6 +780,14 @@ onBeforeUnmount(() => {
   transform: rotate(45deg);
   background: currentColor;
   flex-shrink: 0;
+}
+
+.win-btn--collapse {
+  width: 24px;
+  justify-content: center;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
 }
 
 .win-btn--close {

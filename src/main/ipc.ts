@@ -38,6 +38,8 @@ import type { MatchProfile, PositionReport, RankedReport } from '../shared/match
 import type { RegionUsersQuery } from '../shared/regionUsers';
 import {
   OPEN_LLM_CONFIG_CHANNEL,
+  OPEN_LOBBY_CHANNEL,
+  OPEN_SKIN_REVIEW_CHANNEL,
   SKIN_PICKER_CHANNEL,
   type SecondaryWindowTab,
   type SkinPickerPrefs
@@ -565,8 +567,8 @@ export function registerIpcHandlers(): void {
   });
 
   // 选人阶段锁定英雄 → 自动弹出副窗口并切到「选皮推荐」标签页
-  skinPickerService.subscribeChampionLocked(() => {
-    settlementWindow.handleChampionLocked();
+  skinPickerService.subscribeChampionLocked((championId) => {
+    settlementWindow.handleChampionLocked(championId);
   });
 
   ipcMain.handle('match:get-state', () => {
@@ -682,6 +684,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('settlement:open', (_event, tab?: SecondaryWindowTab) => {
     if (
       tab !== undefined &&
+      tab !== 'lobby-prep' &&
       tab !== 'ai-recommend' &&
       tab !== 'skin-picker' &&
       tab !== 'settlement'
@@ -698,10 +701,10 @@ export function registerIpcHandlers(): void {
       } else if (skinPickerService.getState().active) {
         targetTab = 'skin-picker';
       } else {
-        targetTab = 'settlement';
+        targetTab = 'lobby-prep';
       }
     }
-    settlementWindow.open({ focus: true, tab: targetTab });
+    settlementWindow.open({ focus: true, tab: targetTab, expand: true });
     return { ok: true as const };
   });
 
@@ -711,7 +714,7 @@ export function registerIpcHandlers(): void {
     return { ok: true as const };
   });
 
-  /** 读取副窗口状态(是否置顶 + 当前标签页)。 */
+  /** 读取副窗口状态(是否置顶 + 当前标签页 + 是否折叠为悬浮球)。 */
   ipcMain.handle('settlement:get-window-state', () => settlementWindow.getState());
 
   /** 切换副窗口是否置顶。 */
@@ -720,6 +723,36 @@ export function registerIpcHandlers(): void {
       throw new Error('invalid pinned');
     }
     return settlementWindow.setPinned(payload.pinned);
+  });
+
+  /** 切换副窗口 Mini 悬浮球折叠态(56×56 ↔ 460×620)。 */
+  ipcMain.handle('settlement:set-collapsed', (_event, payload: { collapsed: boolean }) => {
+    if (typeof payload !== 'object' || payload === null || typeof payload.collapsed !== 'boolean') {
+      throw new Error('invalid collapsed');
+    }
+    return settlementWindow.setCollapsed(payload.collapsed);
+  });
+
+  /** 拖拽 Mini 悬浮球时实时更新窗口坐标。 */
+  ipcMain.handle('settlement:move-orb', (_event, payload: { x: number; y: number }) => {
+    if (
+      typeof payload !== 'object' ||
+      payload === null ||
+      typeof payload.x !== 'number' ||
+      typeof payload.y !== 'number' ||
+      !Number.isFinite(payload.x) ||
+      !Number.isFinite(payload.y)
+    ) {
+      throw new Error('invalid orb position');
+    }
+    settlementWindow.moveOrb(payload.x, payload.y);
+    return { ok: true as const };
+  });
+
+  /** 拖拽 Mini 悬浮球松手后自动吸附到最近的屏幕边缘。 */
+  ipcMain.handle('settlement:snap-orb', () => {
+    settlementWindow.snapOrbToEdge();
+    return { ok: true as const };
   });
 
   // ---- 选人选皮推荐 --------------------------------------------------------
@@ -817,6 +850,34 @@ export function registerIpcHandlers(): void {
       mainWin.show();
       mainWin.focus();
       mainWin.webContents.send(OPEN_LLM_CONFIG_CHANNEL);
+    }
+    return { ok: true as const };
+  });
+
+  /** 副窗口快捷跳转:唤醒主窗口并进入开黑大厅页。 */
+  ipcMain.handle('lobby:open-main', () => {
+    const mainWin = BrowserWindow.getAllWindows().find(
+      (win) => !win.isDestroyed() && !settlementWindow.isWindow(win)
+    );
+    if (mainWin) {
+      if (mainWin.isMinimized()) mainWin.restore();
+      mainWin.show();
+      mainWin.focus();
+      mainWin.webContents.send(OPEN_LOBBY_CHANNEL);
+    }
+    return { ok: true as const };
+  });
+
+  /** 副窗口快捷跳转:唤醒主窗口并直接打开皮肤图鉴/评分弹窗。 */
+  ipcMain.handle('sync:open-skin-review', () => {
+    const mainWin = BrowserWindow.getAllWindows().find(
+      (win) => !win.isDestroyed() && !settlementWindow.isWindow(win)
+    );
+    if (mainWin) {
+      if (mainWin.isMinimized()) mainWin.restore();
+      mainWin.show();
+      mainWin.focus();
+      mainWin.webContents.send(OPEN_SKIN_REVIEW_CHANNEL);
     }
     return { ok: true as const };
   });

@@ -482,6 +482,8 @@ export interface MatchSnapshot {
   rankedSource: string | null;
   /** 事件加速通道的状态 */
   wsStatus: LcuWsStatus;
+  /** 客户端原始 gameflow 阶段串(如 GameStart / InProgress / Lobby);可选以兼容旧快照 */
+  gameflowPhase?: string;
   /** 最近一次采集失败的原因;null = 上次采集成功 */
   lastError: string | null;
   /** epoch ms */

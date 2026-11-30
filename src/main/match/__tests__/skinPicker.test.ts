@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   fetchCatalogSkinsByChampion: vi.fn(),
   fetchMyRatings: vi.fn(),
   fetchSkinRatingStatsBatch: vi.fn(),
+  fetchSkinTopComment: vi.fn(),
   readSkinPickerPrefs: vi.fn(() => ({ autoEquipBest: false })),
   writeSkinPickerPrefs: vi.fn((p: { autoEquipBest?: boolean }) => ({
     autoEquipBest: Boolean(p.autoEquipBest)
@@ -37,7 +38,8 @@ vi.mock('../../catalog', () => ({
 
 vi.mock('../../rating', () => ({
   fetchMyRatings: mocks.fetchMyRatings,
-  fetchSkinRatingStatsBatch: mocks.fetchSkinRatingStatsBatch
+  fetchSkinRatingStatsBatch: mocks.fetchSkinRatingStatsBatch,
+  fetchSkinTopComment: mocks.fetchSkinTopComment
 }));
 
 vi.mock('../../skinPickerState', () => ({
@@ -320,6 +322,7 @@ describe('skinPickerService', () => {
       ])
     );
     mocks.fetchMyRatings.mockResolvedValue([]);
+    mocks.fetchSkinTopComment.mockResolvedValue('平A和Q弹道丝滑无比，手感稳居阿狸T0');
     mocks.readSkinPickerPrefs.mockReturnValue({ autoEquipBest: false });
   });
 
@@ -380,6 +383,19 @@ describe('skinPickerService', () => {
     // 下一局选同一个英雄,照样再次弹出
     skinPickerService.handleMatchSnapshot(makeChampSelectSnapshot({ championId: 103, locked: true }));
     expect(onLocked).toHaveBeenCalledTimes(2);
+  });
+
+  it('attaches community topComment excerpt onto the #1 recommended skin only', async () => {
+    skinPickerService.handleMatchSnapshot(
+      makeChampSelectSnapshot({ championId: 103, locked: true, selectedSkinId: 103000 })
+    );
+    await vi.waitFor(() => expect(skinPickerService.getState().loading).toBe(false));
+
+    const skins = skinPickerService.getState().skins;
+    expect(mocks.fetchSkinTopComment).toHaveBeenCalledWith(501);
+    expect(skins[0].riotSkinId).toBe(103007);
+    expect(skins[0].topComment).toBe('平A和Q弹道丝滑无比，手感稳居阿狸T0');
+    expect(skins[1].topComment).toBeUndefined();
   });
 
   it('equipSkin patches LCU and updates local selected state', async () => {

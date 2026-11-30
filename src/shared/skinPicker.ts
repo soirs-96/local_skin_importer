@@ -10,10 +10,19 @@ export const SKIN_PICKER_CHANNEL = 'match:skin-picker';
 /** 副窗口切换标签页的推送频道。 */
 export const SECONDARY_WINDOW_TAB_CHANNEL = 'settlement:tab';
 
+/** 副窗口折叠态(Mini 悬浮球 ↔ 完整卡片)变化的推送频道。 */
+export const SECONDARY_WINDOW_COLLAPSED_CHANNEL = 'settlement:collapsed';
+
 /** 副窗口请求唤醒主窗口并打开 AI Key 配置弹窗的推送频道。 */
 export const OPEN_LLM_CONFIG_CHANNEL = 'llm:open-config-modal';
 
-export type SecondaryWindowTab = 'ai-recommend' | 'skin-picker' | 'settlement';
+/** 副窗口请求唤醒主窗口并跳转开黑大厅的推送频道。 */
+export const OPEN_LOBBY_CHANNEL = 'lobby:open-main-window';
+
+/** 副窗口请求唤醒主窗口并直接打开皮肤图鉴/评分弹窗的推送频道。 */
+export const OPEN_SKIN_REVIEW_CHANNEL = 'sync:open-skin-review';
+
+export type SecondaryWindowTab = 'lobby-prep' | 'ai-recommend' | 'skin-picker' | 'settlement';
 
 export interface SkinPickerPrefs {
   /** 锁定英雄时是否自动帮客户端切到评分最高的已拥有皮肤(默认关闭)。 */
@@ -45,6 +54,8 @@ export interface SkinPickerItem {
   avgMockery: number | null;
   /** 我自己给这款皮肤打的四维均分(1~5 分制); null = 我没打过。 */
   myAvgScore: number | null;
+  /** 社区精选短评摘录(优先给 #1 最高推荐皮肤展示); null/undefined = 暂无短评。 */
+  topComment?: string | null;
 }
 
 export interface SkinPickerSnapshot {

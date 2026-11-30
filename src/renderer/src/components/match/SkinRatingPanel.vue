@@ -76,11 +76,22 @@
         :rows="3"
         :maxlength="500"
         show-word-limit
-        placeholder="写两句评价(可选)"
+        placeholder="写满 20 字锐评可同步至小程序精选区并获 +50 EXP（可选）"
         class="content-input"
       />
+      <p v-if="curatedProgressHint" class="curated-hint" :class="{ 'is-ready': curatedReady }">
+        {{ curatedProgressHint }}
+      </p>
       <p v-if="submitError" class="submit-error">{{ submitError }}</p>
       <p v-if="contentWarn" class="submit-warn">{{ contentWarn }}</p>
+      <div
+        v-if="submitSuccess"
+        class="submit-success"
+        :class="{ 'is-curated': submitSuccess.curatedBonus }"
+      >
+        <span class="success-diamond" />
+        <span class="success-text">{{ submitSuccess.message }}</span>
+      </div>
       <div class="actions">
         <el-button class="later-btn" text @click="emit('close')">稍后再评</el-button>
         <el-button class="submit-btn" type="primary" :loading="submitting" @click="onSubmit">
@@ -117,8 +128,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void;
-  (e: 'submitted'): void;
+  (e: 'submitted', payload: { curatedBonus: boolean }): void;
 }>();
+
+const CURATED_MIN_CONTENT_LENGTH = 20;
 
 /** 四维星级。1~5 整数 —— 小程序就是整数星,半星会破坏口径对齐。 */
 const ratings = ref<Record<RatingDimensionKey, number>>({
@@ -132,11 +145,25 @@ const submitting = ref(false);
 const submitError = ref('');
 /** 星级存上了但评价文字没存上 —— 后端只放行桌面端/管理员账号的文字 */
 const contentWarn = ref('');
+/** 提交成功后的正反馈提示（命中 ≥20 字四维锐评时高亮展示 +50 EXP） */
+const submitSuccess = ref<{ curatedBonus: boolean; message: string } | null>(null);
 /** 评价文字 */
 const content = ref('');
 /** 图片降级链:图标 → 原画 → 占位符(抄小程序 skin-drawer) */
 const imageBroken = ref(false);
 const imageStage = ref<'icon' | 'splash'>('icon');
+
+const trimmedLength = computed<number>(() => content.value.trim().length);
+const curatedReady = computed<boolean>(() => trimmedLength.value >= CURATED_MIN_CONTENT_LENGTH);
+const curatedProgressHint = computed<string>(() => {
+  if (submitSuccess.value) return '';
+  const len = trimmedLength.value;
+  if (len === 0) return '';
+  if (len < CURATED_MIN_CONTENT_LENGTH) {
+    return `再写 ${CURATED_MIN_CONTENT_LENGTH - len} 字即可同步至小程序精选区 · 鉴赏经验 +50 EXP`;
+  }
+  return '已达 20 字精选锐评标准 · 提交后将同步至小程序精选区 (+50 EXP)';
+});
 
 /**
  * 表单复位。
@@ -149,6 +176,7 @@ function resetForm(): void {
   imageStage.value = 'icon';
   submitError.value = '';
   contentWarn.value = '';
+  submitSuccess.value = null;
   const view = props.view;
   ratings.value = {
     handFeel: view?.myRating?.handFeel ?? 0,
@@ -314,6 +342,7 @@ async function onSubmit(): Promise<void> {
   submitting.value = true;
   submitError.value = '';
   contentWarn.value = '';
+  submitSuccess.value = null;
   const typed = content.value.trim();
   try {
     const result = await window.api.submitRating({
@@ -328,7 +357,15 @@ async function onSubmit(): Promise<void> {
       contentWarn.value = '星级分已经存上了,但评价文字没存上 —— 后端只放行桌面端/管理员账号的文字';
       return;
     }
-    emit('submitted');
+    const savedLen = (result.savedContent ?? '').trim().length;
+    const curatedBonus = savedLen >= CURATED_MIN_CONTENT_LENGTH;
+    submitSuccess.value = {
+      curatedBonus,
+      message: curatedBonus
+        ? '锐评已同步至小程序精选区 · 鉴赏经验 +50 EXP'
+        : '四维评分已提交至小程序'
+    };
+    emit('submitted', { curatedBonus });
   } catch (e: unknown) {
     submitError.value = e instanceof Error ? e.message : '提交失败';
   } finally {
@@ -472,6 +509,48 @@ async function onSubmit(): Promise<void> {
   font-size: 12px;
   color: var(--hx-gold);
   line-height: 1.6;
+}
+.curated-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--hx-text-faint);
+  line-height: 1.4;
+}
+.curated-hint.is-ready {
+  color: var(--hx-blue-bright);
+}
+.submit-success {
+  margin-top: 10px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--hx-tint-blue-mid);
+  background: var(--hx-tint-blue-faint);
+  color: var(--hx-blue-bright);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.submit-success.is-curated {
+  border-color: var(--hx-gold-bright);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--hx-gold-bright) 22%, var(--hx-panel-2)),
+    var(--hx-tint-blue-faint)
+  );
+  color: var(--hx-gold-bright);
+  font-weight: 600;
+  box-shadow: 0 0 14px var(--hx-gold-glow);
+}
+.success-diamond {
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  background: currentColor;
+  flex-shrink: 0;
+}
+.success-text {
+  min-width: 0;
 }
 .rate-row {
   display: flex;

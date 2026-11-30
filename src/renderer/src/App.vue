@@ -54,7 +54,7 @@
             size="small"
             text
             class="hx-gold"
-            title="打开选皮推荐 / 局末打分浮窗"
+            title="打开对局伴侣浮窗（备战 / AI 推荐 / 选皮 / 打分）"
             @click="openSettlement"
           >
             对局浮窗
@@ -162,11 +162,19 @@ async function onLogout(): Promise<void> {
 }
 
 let unsubOpenLlmConfig: (() => void) | null = null;
+let unsubOpenMainLobby: (() => void) | null = null;
+let unsubOpenMainSkinReview: (() => void) | null = null;
 
 onMounted(async () => {
   if (isStandalone.value) return;
   unsubOpenLlmConfig = window.api.onOpenLlmConfig(() => {
     void router.push({ path: '/match', query: { openLlmConfig: String(Date.now()) } });
+  });
+  unsubOpenMainLobby = window.api.onOpenMainLobby(() => {
+    void router.push('/lobby');
+  });
+  unsubOpenMainSkinReview = window.api.onOpenMainSkinReview(() => {
+    void router.push({ path: '/sync', query: { openCatalog: String(Date.now()) } });
   });
   await auth.refresh();
   await refreshLcu();
@@ -175,6 +183,10 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   unsubOpenLlmConfig?.();
   unsubOpenLlmConfig = null;
+  unsubOpenMainLobby?.();
+  unsubOpenMainLobby = null;
+  unsubOpenMainSkinReview?.();
+  unsubOpenMainSkinReview = null;
 });
 
 // 换页面就顺手刷新一次客户端状态 —— 玩家常常是打完游戏才切过来的。

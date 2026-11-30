@@ -3,7 +3,7 @@ import type { AxiosInstance } from 'axios';
 import * as lcu from '../lcu';
 import { getStoredUserId } from '../auth';
 import { fetchCatalogSkinsByChampion, type CatalogSkin } from '../catalog';
-import { fetchMyRatings, fetchSkinRatingStatsBatch } from '../rating';
+import { fetchMyRatings, fetchSkinRatingStatsBatch, fetchSkinTopComment } from '../rating';
 import { readSkinPickerPrefs, writeSkinPickerPrefs } from '../skinPickerState';
 import { lcuIconUrl } from '../../shared/icons';
 import type { ChampSelectSession, MatchSnapshot } from '../../shared/match';
@@ -35,6 +35,7 @@ const SKIN_CAROUSEL_PATH = '/lol-champ-select/v1/skin-carousel-skins';
 const MY_SELECTION_PATH = '/lol-champ-select/v1/session/my-selection';
 const MY_RATINGS_TTL_MS = 5 * 60_000;
 const INVENTORY_TTL_MS = 5 * 60_000;
+const TOP_COMMENT_TTL_MS = 5 * 60_000;
 
 export interface OwnedCarouselSkin {
   riotSkinId: number;
@@ -130,7 +131,8 @@ export function buildSkinPickerItems(
   catalogSkins: CatalogSkin[],
   statsMap: Map<number, SkinRatingStats>,
   myRatingsMap: Map<number, MySkinRating>,
-  selectedSkinId: number
+  selectedSkinId: number,
+  topCommentsMap?: Map<number, string>
 ): SkinPickerItem[] {
   const catalogByRiotId = new Map<number, CatalogSkin>();
   for (const c of catalogSkins) {
@@ -143,6 +145,7 @@ export function buildSkinPickerItems(
     const catalog = catalogByRiotId.get(entry.riotSkinId) ?? null;
     const stats = catalog ? (statsMap.get(catalog.id) ?? null) : null;
     const mine = catalog ? myRatingsMap.get(catalog.id) : undefined;
+    const topComment = catalog ? (topCommentsMap?.get(catalog.id) ?? null) : null;
 
     return {
       riotSkinId: entry.riotSkinId,
@@ -160,7 +163,8 @@ export function buildSkinPickerItems(
       avgArtwork: stats?.avgArtwork ?? null,
       avgModel: stats?.avgModel ?? null,
       avgMockery: stats?.avgMockery ?? null,
-      myAvgScore: computeMyAvg(mine)
+      myAvgScore: computeMyAvg(mine),
+      ...(topComment ? { topComment } : {})
     };
   });
 
@@ -199,6 +203,7 @@ class SkinPickerService {
   private myRatingsCache: { userId: number; map: Map<number, MySkinRating>; fetchedAt: number } | null =
     null;
   private inventoryCache: { ids: number[]; fetchedAt: number } | null = null;
+  private topCommentCache = new Map<number, { text: string | null; fetchedAt: number }>();
   private lastSession: ChampSelectSession | null = null;
 
   getState(): SkinPickerSnapshot {
@@ -344,6 +349,7 @@ class SkinPickerService {
     }
     this.inventoryCache = null;
     this.myRatingsCache = null;
+    this.topCommentCache.clear();
     const cs = this.lastSession;
     const myMember =
       cs.myTeam.find((m) => m.cellId === cs.myCellId && cs.myCellId >= 0) ??
@@ -412,6 +418,16 @@ class SkinPickerService {
       const latestCs = this.lastSession ?? session;
       const selectedSkinId = resolveCurrentSelectedSkinId(latestCs, ownedSet);
       const skins = buildSkinPickerItems(owned, catalogSkins, statsMap, myRatingsMap, selectedSkinId);
+
+      // 为 #1 最高推荐皮肤补充一条社区精选短评摘录(静默容错,不阻塞选皮主链路)
+      const topRec = skins[0]?.recommended && skins[0].catalogId ? skins[0] : null;
+      if (loggedIn && topRec?.catalogId) {
+        const topComment = await this.getTopComment(topRec.catalogId);
+        if (seq !== this.loadSeq) return;
+        if (topComment) {
+          skins[0] = { ...skins[0], topComment };
+        }
+      }
 
       this.snapshot = {
         active: true,
@@ -504,6 +520,21 @@ class SkinPickerService {
     }
   }
 
+  private async getTopComment(catalogId: number): Promise<string | null> {
+    const now = Date.now();
+    const cached = this.topCommentCache.get(catalogId);
+    if (cached && now - cached.fetchedAt < TOP_COMMENT_TTL_MS) {
+      return cached.text;
+    }
+    try {
+      const text = await fetchSkinTopComment(catalogId);
+      this.topCommentCache.set(catalogId, { text, fetchedAt: now });
+      return text;
+    } catch {
+      return null;
+    }
+  }
+
   private async maybeAutoEquip(championId: number): Promise<void> {
     if (!this.getPrefs().autoEquipBest) return;
     if (!this.snapshot.active || this.snapshot.championId !== championId) return;
@@ -581,6 +612,7 @@ class SkinPickerService {
     this.loadSeq = 0;
     this.myRatingsCache = null;
     this.inventoryCache = null;
+    this.topCommentCache.clear();
     this.lastSession = null;
   }
 }

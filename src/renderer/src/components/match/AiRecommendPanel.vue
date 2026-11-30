@@ -18,7 +18,7 @@
           :disabled="!canGenerate"
           @click="onRecommend"
         >
-          {{ state?.markdown ? '重新生成' : '生成推荐' }}
+          {{ state?.markdown ? '刷新' : '生成推荐' }}
         </el-button>
       </div>
     </div>
@@ -618,8 +618,15 @@ onBeforeUnmount(() => {
 }
 
 .hero-note {
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0 5px;
   font-size: 10px;
-  color: var(--hx-text-faint);
+  line-height: 15px;
+  color: var(--hx-gold);
+  background: var(--hx-tint-gold-faint);
+  border: 1px solid var(--hx-line);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

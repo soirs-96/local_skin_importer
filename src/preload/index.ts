@@ -39,6 +39,9 @@ import { LOBBY_EVENT_CHANNEL } from '../shared/lobby';
 import type { LobbyInviteResult, LobbyPlayerProfile, LobbyState } from '../shared/lobby';
 import {
   OPEN_LLM_CONFIG_CHANNEL,
+  OPEN_LOBBY_CHANNEL,
+  OPEN_SKIN_REVIEW_CHANNEL,
+  SECONDARY_WINDOW_COLLAPSED_CHANNEL,
   SECONDARY_WINDOW_TAB_CHANNEL,
   SKIN_PICKER_CHANNEL,
   type EquipSkinResult,
@@ -397,6 +400,30 @@ const api = {
       ipcRenderer.removeListener(LOBBY_EVENT_CHANNEL, listener);
     };
   },
+  /** 从副窗口唤醒主窗口并跳转至开黑大厅 */
+  openMainLobby: (): Promise<{ ok: true }> => invoke('lobby:open-main'),
+  /** 主窗口监听副窗口发来的「前往开黑大厅」请求 */
+  onOpenMainLobby: (cb: () => void): (() => void) => {
+    const listener = (): void => {
+      cb();
+    };
+    ipcRenderer.on(OPEN_LOBBY_CHANNEL, listener);
+    return () => {
+      ipcRenderer.removeListener(OPEN_LOBBY_CHANNEL, listener);
+    };
+  },
+  /** 从副窗口唤醒主窗口并直接打开皮肤图鉴/评分弹窗 */
+  openMainSkinReview: (): Promise<{ ok: true }> => invoke('sync:open-skin-review'),
+  /** 主窗口监听副窗口发来的「写皮肤锐评」请求 */
+  onOpenMainSkinReview: (cb: () => void): (() => void) => {
+    const listener = (): void => {
+      cb();
+    };
+    ipcRenderer.on(OPEN_SKIN_REVIEW_CHANNEL, listener);
+    return () => {
+      ipcRenderer.removeListener(OPEN_SKIN_REVIEW_CHANNEL, listener);
+    };
+  },
 
   // ---- 局末结算 & 副窗口 ----------------------------------------------------
   /** 取完整的那份结算;null = 还没打过一局 */
@@ -412,6 +439,14 @@ const api = {
   /** 切换对局浮窗是否置顶 */
   setSettlementWindowPinned: (pinned: boolean): Promise<SettlementWindowState> =>
     invoke('settlement:set-pinned', { pinned }),
+  /** 切换对局浮窗 Mini 悬浮球折叠态(56×56 ↔ 460×620) */
+  setSettlementWindowCollapsed: (collapsed: boolean): Promise<SettlementWindowState> =>
+    invoke('settlement:set-collapsed', { collapsed }),
+  /** 拖拽 Mini 悬浮球时实时更新窗口位置 */
+  moveSettlementOrb: (x: number, y: number): Promise<{ ok: true }> =>
+    invoke('settlement:move-orb', { x, y }),
+  /** 拖拽 Mini 悬浮球松手后吸附到最近边缘 */
+  snapSettlementOrb: (): Promise<{ ok: true }> => invoke('settlement:snap-orb'),
   /** 订阅主进程要求副窗口切换标签页的事件 */
   onSecondaryWindowTab: (cb: (tab: SecondaryWindowTab) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, tab: SecondaryWindowTab): void => {
@@ -420,6 +455,16 @@ const api = {
     ipcRenderer.on(SECONDARY_WINDOW_TAB_CHANNEL, listener);
     return () => {
       ipcRenderer.removeListener(SECONDARY_WINDOW_TAB_CHANNEL, listener);
+    };
+  },
+  /** 订阅主进程要求副窗口切换折叠态(悬浮球 ↔ 完整卡片)的事件 */
+  onSecondaryWindowCollapsed: (cb: (collapsed: boolean) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, collapsed: boolean): void => {
+      cb(collapsed);
+    };
+    ipcRenderer.on(SECONDARY_WINDOW_COLLAPSED_CHANNEL, listener);
+    return () => {
+      ipcRenderer.removeListener(SECONDARY_WINDOW_COLLAPSED_CHANNEL, listener);
     };
   },
 

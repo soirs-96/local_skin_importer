@@ -164,6 +164,25 @@ body {
   font-family: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
 }
 
+/* 副窗口折叠为 56×56 Mini 悬浮球时去除页面底色,并屏蔽挂在 body 上的全局浮层(防 Toast 被挤压盖住圆球) */
+html.hx-orb-mode,
+html.hx-orb-mode body,
+html.hx-orb-mode #app {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  overflow: hidden !important;
+}
+
+html.hx-orb-mode .el-message,
+html.hx-orb-mode .el-notification,
+html.hx-orb-mode .el-popper,
+html.hx-orb-mode .el-overlay {
+  display: none !important;
+}
+
 /* ============================ Element Plus 主题覆写 ============================ */
 
 /*

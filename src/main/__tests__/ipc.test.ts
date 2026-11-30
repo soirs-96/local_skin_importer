@@ -88,6 +88,13 @@ const mocks = vi.hoisted(() => {
     settlementWindowClose: vi.fn(),
     settlementWindowGetState: vi.fn(() => ({ pinned: true, activeTab: 'settlement' })),
     settlementWindowSetPinned: vi.fn((pinned: boolean) => ({ pinned, activeTab: 'settlement' })),
+    settlementWindowSetCollapsed: vi.fn((collapsed: boolean) => ({
+      pinned: true,
+      activeTab: 'lobby-prep',
+      collapsed
+    })),
+    settlementWindowMoveOrb: vi.fn(),
+    settlementWindowSnapOrb: vi.fn(),
     settlementWindowHandle: vi.fn(),
     settlementWindowHandleChampionLocked: vi.fn(),
     settlementWindowHandleMatchState: vi.fn(),
@@ -267,6 +274,9 @@ vi.mock('../settlementWindow', () => ({
     close: mocks.settlementWindowClose,
     getState: mocks.settlementWindowGetState,
     setPinned: mocks.settlementWindowSetPinned,
+    setCollapsed: mocks.settlementWindowSetCollapsed,
+    moveOrb: mocks.settlementWindowMoveOrb,
+    snapOrbToEdge: mocks.settlementWindowSnapOrb,
     handleSettlement: mocks.settlementWindowHandle,
     handleChampionLocked: mocks.settlementWindowHandleChampionLocked,
     handleMatchState: mocks.settlementWindowHandleMatchState,
@@ -321,6 +331,9 @@ type ExposedApi = {
   closeSettlementWindow: () => unknown;
   getSettlementWindowState: () => unknown;
   setSettlementWindowPinned: (pinned: boolean) => unknown;
+  setSettlementWindowCollapsed: (collapsed: boolean) => unknown;
+  moveSettlementOrb: (x: number, y: number) => unknown;
+  snapSettlementOrb: () => unknown;
   getSkinPickerState: () => unknown;
   refreshSkinPicker: () => unknown;
   equipSkin: (riotSkinId: number) => unknown;
@@ -328,6 +341,8 @@ type ExposedApi = {
   setSkinPickerPrefs: (prefs: { autoEquipBest?: boolean }) => unknown;
   getItemIndex: () => unknown;
   openLlmConfig: () => unknown;
+  openMainLobby: () => unknown;
+  openMainSkinReview: () => unknown;
 };
 
 function handlerFor(channel: string): Handler {
@@ -366,6 +381,14 @@ describe('IPC wiring', () => {
       pinned,
       activeTab: 'settlement'
     }));
+    mocks.settlementWindowSetCollapsed.mockReset();
+    mocks.settlementWindowSetCollapsed.mockImplementation((collapsed: boolean) => ({
+      pinned: true,
+      activeTab: 'lobby-prep',
+      collapsed
+    }));
+    mocks.settlementWindowMoveOrb.mockReset();
+    mocks.settlementWindowSnapOrb.mockReset();
     mocks.settlementWindowHandle.mockReset();
     mocks.settlementWindowHandleChampionLocked.mockReset();
     mocks.settlementWindowHandleMatchState.mockReset();
@@ -477,6 +500,9 @@ describe('IPC wiring', () => {
     api.closeSettlementWindow();
     api.getSettlementWindowState();
     api.setSettlementWindowPinned(false);
+    api.setSettlementWindowCollapsed(true);
+    api.moveSettlementOrb(10, 20);
+    api.snapSettlementOrb();
     api.getSkinPickerState();
     api.refreshSkinPicker();
     api.equipSkin(103007);
@@ -484,6 +510,8 @@ describe('IPC wiring', () => {
     api.setSkinPickerPrefs({ autoEquipBest: true });
     api.getItemIndex();
     api.openLlmConfig();
+    api.openMainLobby();
+    api.openMainSkinReview();
 
     expect(mocks.ipcRendererInvoke.mock.calls).toEqual([
       ['lcu:check-status'],
@@ -512,17 +540,22 @@ describe('IPC wiring', () => {
       ['settlement:close'],
       ['settlement:get-window-state'],
       ['settlement:set-pinned', { pinned: false }],
+      ['settlement:set-collapsed', { collapsed: true }],
+      ['settlement:move-orb', { x: 10, y: 20 }],
+      ['settlement:snap-orb'],
       ['skin-picker:get-state'],
       ['skin-picker:refresh'],
       ['skin-picker:equip', { riotSkinId: 103007 }],
       ['skin-picker:get-prefs'],
       ['skin-picker:set-prefs', { autoEquipBest: true }],
       ['match:get-item-index'],
-      ['llm:open-config']
+      ['llm:open-config'],
+      ['lobby:open-main'],
+      ['sync:open-skin-review']
     ]);
   });
 
-  it('registers all 51 ipc channels on call to registerIpcHandlers', () => {
+  it('registers all 56 ipc channels on call to registerIpcHandlers', () => {
     expect(mocks.ipcMainHandle.mock.calls.map(([channel]) => channel)).toEqual([
       'lcu:check-status',
       'lcu:fetch-skins',
@@ -554,6 +587,9 @@ describe('IPC wiring', () => {
       'settlement:close',
       'settlement:get-window-state',
       'settlement:set-pinned',
+      'settlement:set-collapsed',
+      'settlement:move-orb',
+      'settlement:snap-orb',
       'skin-picker:get-state',
       'skin-picker:refresh',
       'skin-picker:equip',
@@ -566,6 +602,8 @@ describe('IPC wiring', () => {
       'llm:set-key',
       'llm:clear-key',
       'llm:open-config',
+      'lobby:open-main',
+      'sync:open-skin-review',
       'tools:get-auto-accept',
       'tools:set-auto-accept',
       'tools:set-auto-accept-delay',
@@ -675,8 +713,21 @@ describe('IPC wiring', () => {
   });
 
   it('settlement 副窗口控制通道正确转发给 settlementWindow', async () => {
+    // 大厅/空闲阶段手动打开默认落位「大厅备战」并自动展开
     await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
-    expect(mocks.settlementWindowOpen).toHaveBeenCalledWith({ focus: true, tab: 'settlement' });
+    expect(mocks.settlementWindowOpen).toHaveBeenCalledWith({
+      focus: true,
+      tab: 'lobby-prep',
+      expand: true
+    });
+
+    // 支持显式指定标签页
+    await expect(invoke('settlement:open', {}, 'settlement')).resolves.toEqual({ ok: true });
+    expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
+      focus: true,
+      tab: 'settlement',
+      expand: true
+    });
 
     mocks.matchPollerGetSnapshot.mockReturnValue({
       state: 'champ_select',
@@ -685,7 +736,8 @@ describe('IPC wiring', () => {
     await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
     expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
       focus: true,
-      tab: 'ai-recommend'
+      tab: 'ai-recommend',
+      expand: true
     });
 
     mocks.matchPollerGetSnapshot.mockReturnValue({
@@ -695,7 +747,8 @@ describe('IPC wiring', () => {
     await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
     expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
       focus: true,
-      tab: 'skin-picker'
+      tab: 'skin-picker',
+      expand: true
     });
 
     await expect(invoke('settlement:close')).resolves.toEqual({ ok: true });
@@ -713,6 +766,24 @@ describe('IPC wiring', () => {
     expect(mocks.settlementWindowSetPinned).toHaveBeenCalledWith(false);
 
     await expect(invoke('settlement:set-pinned', {}, { pinned: 'yes' })).rejects.toThrow();
+
+    // Mini 悬浮球折叠、拖拽与贴边通道
+    await expect(invoke('settlement:set-collapsed', {}, { collapsed: true })).resolves.toEqual({
+      pinned: true,
+      activeTab: 'lobby-prep',
+      collapsed: true
+    });
+    expect(mocks.settlementWindowSetCollapsed).toHaveBeenCalledWith(true);
+    await expect(invoke('settlement:set-collapsed', {}, { collapsed: 'yes' })).rejects.toThrow();
+
+    await expect(invoke('settlement:move-orb', {}, { x: 24, y: 180 })).resolves.toEqual({
+      ok: true
+    });
+    expect(mocks.settlementWindowMoveOrb).toHaveBeenCalledWith(24, 180);
+    await expect(invoke('settlement:move-orb', {}, { x: 'bad', y: 0 })).rejects.toThrow();
+
+    await expect(invoke('settlement:snap-orb')).resolves.toEqual({ ok: true });
+    expect(mocks.settlementWindowSnapOrb).toHaveBeenCalledTimes(1);
   });
 
   it('llm:open-config 会唤醒主窗口并通知打开 AI Key 配置弹窗', async () => {
@@ -740,6 +811,62 @@ describe('IPC wiring', () => {
     expect(fakeMainWin.show).toHaveBeenCalledTimes(1);
     expect(fakeMainWin.focus).toHaveBeenCalledTimes(1);
     expect(fakeMainWin.webContents.send).toHaveBeenCalledWith('llm:open-config-modal');
+    expect(fakeSubWin.focus).not.toHaveBeenCalled();
+  });
+
+  it('lobby:open-main 会唤醒主窗口并通知跳转开黑大厅', async () => {
+    const fakeMainWin = {
+      isDestroyed: () => false,
+      isMinimized: () => true,
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+      webContents: { send: vi.fn() }
+    };
+    const fakeSubWin = {
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+      webContents: { send: vi.fn() }
+    };
+    mocks.getAllWindows.mockReturnValueOnce([fakeSubWin, fakeMainWin] as never);
+    mocks.settlementWindowIsWindow.mockImplementation((w) => w === fakeSubWin);
+
+    await expect(invoke('lobby:open-main')).resolves.toEqual({ ok: true });
+    expect(fakeMainWin.restore).toHaveBeenCalledTimes(1);
+    expect(fakeMainWin.show).toHaveBeenCalledTimes(1);
+    expect(fakeMainWin.focus).toHaveBeenCalledTimes(1);
+    expect(fakeMainWin.webContents.send).toHaveBeenCalledWith('lobby:open-main-window');
+    expect(fakeSubWin.focus).not.toHaveBeenCalled();
+  });
+
+  it('sync:open-skin-review 会唤醒主窗口并通知打开皮肤图鉴/评分弹窗', async () => {
+    const fakeMainWin = {
+      isDestroyed: () => false,
+      isMinimized: () => true,
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+      webContents: { send: vi.fn() }
+    };
+    const fakeSubWin = {
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+      webContents: { send: vi.fn() }
+    };
+    mocks.getAllWindows.mockReturnValueOnce([fakeSubWin, fakeMainWin] as never);
+    mocks.settlementWindowIsWindow.mockImplementation((w) => w === fakeSubWin);
+
+    await expect(invoke('sync:open-skin-review')).resolves.toEqual({ ok: true });
+    expect(fakeMainWin.restore).toHaveBeenCalledTimes(1);
+    expect(fakeMainWin.show).toHaveBeenCalledTimes(1);
+    expect(fakeMainWin.focus).toHaveBeenCalledTimes(1);
+    expect(fakeMainWin.webContents.send).toHaveBeenCalledWith('sync:open-skin-review');
     expect(fakeSubWin.focus).not.toHaveBeenCalled();
   });
 

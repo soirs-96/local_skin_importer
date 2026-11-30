@@ -156,6 +156,7 @@ export function emptySnapshot(): MatchSnapshot {
     mastery: [],
     rankedSource: null,
     wsStatus: 'disconnected',
+    gameflowPhase: '',
     lastError: null,
     updatedAt: 0
   };
@@ -1513,6 +1514,7 @@ export class MatchPoller {
         live,
         champSelect: null,
         wsStatus: this.wsStatus,
+        gameflowPhase: this.phase,
         lastError: null,
         updatedAt: now
       };
@@ -1529,6 +1531,7 @@ export class MatchPoller {
         live: null,
         champSelect: null,
         wsStatus: this.wsStatus,
+        gameflowPhase: this.phase,
         lastError: describeError(e),
         updatedAt: now
       };
@@ -1554,6 +1557,7 @@ export class MatchPoller {
         live: null,
         champSelect: null,
         wsStatus: this.wsStatus,
+        gameflowPhase: this.phase,
         lastError: describeError(e),
         updatedAt: now
       };
@@ -1566,6 +1570,7 @@ export class MatchPoller {
         live: null,
         champSelect: null,
         wsStatus: this.wsStatus,
+        gameflowPhase: this.phase,
         lastError: '游戏客户端没有登录中的召唤师',
         updatedAt: now
       };
@@ -1610,6 +1615,7 @@ export class MatchPoller {
       mastery,
       rankedSource: this.rankedSource,
       wsStatus: this.wsStatus,
+      gameflowPhase: this.phase,
       lastError: null,
       updatedAt: now
     };

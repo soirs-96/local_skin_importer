@@ -323,7 +323,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus';
 import { storeToRefs } from 'pinia';
 import StatusDot from '../components/StatusDot.vue';
@@ -362,6 +363,8 @@ import { lcuIconUrl } from '../../../shared/icons';
 type LcuState = 'disconnected' | 'running' | 'error';
 type StepStatus = 'idle' | 'running' | 'done' | 'error' | 'skipped';
 
+const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const { loggedIn } = storeToRefs(auth);
 const log = useLogStore();
@@ -1015,6 +1018,19 @@ async function onRebind(): Promise<void> {
     rebinding.value = false;
   }
 }
+
+/** 响应副窗口点击「写皮肤锐评 (+50 EXP)」带过来的路由查询参数,自动打开皮肤图鉴/评分弹窗。 */
+watch(
+  () => route.query.openCatalog,
+  async (val) => {
+    if (!val) return;
+    await nextTick();
+    openOverview();
+    const { openCatalog: _ignored, ...rest } = route.query;
+    void router.replace({ path: '/sync', query: rest });
+  },
+  { immediate: true }
+);
 
 onMounted(async () => {
   await auth.refresh();
