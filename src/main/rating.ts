@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { clearStoredToken, getStoredToken } from './auth';
 import type { MyRating, MySkinRating, SkinRatingStats } from '../shared/settlement';
+import { BACKEND_BASE_URL } from './config';
 
 /**
  * 后端的三个评分接口。
@@ -13,7 +14,6 @@ import type { MyRating, MySkinRating, SkinRatingStats } from '../shared/settleme
  * ⚠️ 跟 `catalog.ts` 的目录查询相反 —— **那边必须匿名,这边必须带头**。
  */
 
-const BACKEND_BASE_URL = 'http://101.34.210.254';
 const RATING_TIMEOUT_MS = 15_000;
 /** 「我打过的全部评分」一次拉完的条数上限 */
 const MY_RATINGS_PAGE_SIZE = 500;
@@ -79,6 +79,41 @@ export async function fetchSkinRatingStats(skinId: number): Promise<SkinRatingSt
   if (data.code !== 200 || !data.data) return null;
   const record = data.data.records?.[0];
   return record ? toStats(record) : null;
+}
+
+/** 单次批量查聚合评分的皮肤数上限,防止 URL 过长或超过后端分页限制。 */
+const STATS_BATCH_SIZE = 50;
+
+/**
+ * 批量拉多款皮肤的聚合评分(按站内 skinId 建索引)。
+ *
+ * 选人阶段一个英雄通常有 5~25 款皮肤,一次请求即可拉齐全部评分。
+ */
+export async function fetchSkinRatingStatsBatch(
+  skinIds: number[]
+): Promise<Map<number, SkinRatingStats>> {
+  const unique = [...new Set(skinIds.filter((id) => Number.isFinite(id) && id > 0))];
+  const map = new Map<number, SkinRatingStats>();
+  if (unique.length === 0) return map;
+
+  const headers = await authHeaders();
+  for (let i = 0; i < unique.length; i += STATS_BATCH_SIZE) {
+    const chunk = unique.slice(i, i + STATS_BATCH_SIZE);
+    const { data } = await axios.get<BackendEnvelope<PagePayload>>(
+      `${BACKEND_BASE_URL}/api/ratings/skin-stats`,
+      {
+        timeout: RATING_TIMEOUT_MS,
+        params: { skinIds: chunk.join(','), page: 1, size: chunk.length },
+        headers
+      }
+    );
+    if (data.code !== 200 || !data.data) continue;
+    for (const raw of data.data.records ?? []) {
+      const stats = toStats(raw);
+      if (stats.skinId > 0) map.set(stats.skinId, stats);
+    }
+  }
+  return map;
 }
 
 /**

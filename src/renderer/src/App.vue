@@ -1,5 +1,8 @@
 <template>
-  <div class="app">
+  <!-- 独立副窗口(例如局末结算浮窗)不套主窗口的侧边栏与调试面板 -->
+  <router-view v-if="isStandalone" />
+
+  <div v-else class="app">
     <!-- 登录页没有左边栏,只留一条顶栏放品牌和开发日志 -->
     <header v-if="isLogin" class="login-bar">
       <span class="brand">
@@ -47,6 +50,15 @@
             <span class="hx-diamond" />
             <span>{{ mode === 'dark' ? '日间' : '夜间' }}</span>
           </el-button>
+          <el-button
+            size="small"
+            text
+            class="hx-gold"
+            title="打开选皮推荐 / 局末打分浮窗"
+            @click="openSettlement"
+          >
+            对局浮窗
+          </el-button>
           <el-button size="small" text class="hx-gold" @click="openConsole">开发日志</el-button>
           <el-button
             v-if="loggedIn"
@@ -66,26 +78,22 @@
       <router-view />
     </main>
 
-    <SkinRatingDialog v-model="settlementOpen" :view="settlementView" />
-
     <DevConsole />
     <DevPanel />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import DevConsole from './components/DevConsole.vue';
 import DevPanel from './components/DevPanel.vue';
-import SkinRatingDialog from './components/match/SkinRatingDialog.vue';
 import { useAuthStore } from './stores/auth';
 import { useConsoleEntry } from './composables/useConsoleEntry';
 import { useTheme } from './composables/useTheme';
 import { APP_VERSION } from './config/dev';
 import type { LcuStatus } from '../../preload/index';
-import type { SettlementView } from '../../shared/settlement';
 
 const router = useRouter();
 const route = useRoute();
@@ -108,13 +116,17 @@ const NAV_ITEMS = [
   { index: '05', label: '开黑大厅', path: '/lobby' }
 ];
 
+// 首帧路由尚未解析完时同步看一次 hash,防止副窗口在首帧闪出主窗口侧边栏或触发 LCU 检测
+const isStandalone = computed<boolean>(
+  () => Boolean(route.meta.standalone) || window.location.hash.startsWith('#/settlement')
+);
 const isLogin = computed<boolean>(() => route.path === '/login');
 
 const lcu = ref<LcuStatus | null>(null);
 
 /** 客户端状态只做浅检测 —— 挂在界面上顺手查一下,不扫盘。 */
 async function refreshLcu(): Promise<void> {
-  if (isLogin.value) return;
+  if (isStandalone.value || isLogin.value) return;
   try {
     lcu.value = await window.api.checkLcu();
   } catch (e: unknown) {
@@ -134,6 +146,10 @@ function goLogin(): void {
   void router.push('/login');
 }
 
+function openSettlement(): void {
+  void window.api.openSettlementWindow();
+}
+
 async function onLogout(): Promise<void> {
   try {
     await auth.logout();
@@ -145,76 +161,20 @@ async function onLogout(): Promise<void> {
   }
 }
 
-/** 局末结算。shallowRef —— 换一次就是换一次,不需要深层响应式。 */
-const settlementView = shallowRef<SettlementView | null>(null);
-const settlementOpen = ref(false);
-/** 已经处理过的结算键 —— 同一局不重复弹 */
-let handledSettlementKey = '';
-/**
- * 弹窗开着的时候又来了一条别的结算 —— 排队。
- *
- * 键是**这一局自己的编号**(主进程给的),同一局的补齐段键不变,
- * 所以「又来一条」要么是同一局(就地更新),要么真的是下一局(排队)。
- */
-let queuedSettlementKey = '';
-
-/**
- * 主进程推来一条结算。
- *
- * 同一局的补齐段会再推一次(带上了胜负/位置)—— 那时候弹窗已经开着,
- * 就地更新,不再弹一次。
- */
-async function onSettlement(local: { key: string }): Promise<void> {
-  // 同一局 → 就地更新,**不重新弹**(弹窗开着的时候重置表单会吃掉正在写的东西)
-  if (local.key === handledSettlementKey) {
-    if (settlementOpen.value) await refreshSettlement();
-    return;
-  }
-  // 另一局,但当前弹窗还开着 → 排队,关掉这条再弹下一条
-  if (settlementOpen.value) {
-    queuedSettlementKey = local.key;
-    return;
-  }
-  handledSettlementKey = local.key;
-  await refreshSettlement();
-  settlementOpen.value = settlementView.value !== null;
-}
-
-/** 当前这条关掉了 → 把排着的那条弹出来。 */
-async function popQueuedSettlement(): Promise<void> {
-  const key = queuedSettlementKey;
-  if (!key) return;
-  queuedSettlementKey = '';
-  handledSettlementKey = key;
-  await refreshSettlement();
-  settlementOpen.value = settlementView.value !== null;
-}
-
-async function refreshSettlement(): Promise<void> {
-  try {
-    settlementView.value = await window.api.getSettlement();
-  } catch (e: unknown) {
-    console.warn('get settlement failed', e);
-  }
-}
-
-// 关掉当前这条 → 把排着的那条弹出来(排着的那条是**另一局**)
-watch(settlementOpen, (open) => {
-  if (!open) void popQueuedSettlement();
-});
-
-let unsubscribeSettlement: (() => void) | null = null;
+let unsubOpenLlmConfig: (() => void) | null = null;
 
 onMounted(async () => {
+  if (isStandalone.value) return;
+  unsubOpenLlmConfig = window.api.onOpenLlmConfig(() => {
+    void router.push({ path: '/match', query: { openLlmConfig: String(Date.now()) } });
+  });
   await auth.refresh();
   await refreshLcu();
-  unsubscribeSettlement = window.api.onSettlement((local) => {
-    void onSettlement(local);
-  });
 });
 
 onBeforeUnmount(() => {
-  unsubscribeSettlement?.();
+  unsubOpenLlmConfig?.();
+  unsubOpenLlmConfig = null;
 });
 
 // 换页面就顺手刷新一次客户端状态 —— 玩家常常是打完游戏才切过来的。

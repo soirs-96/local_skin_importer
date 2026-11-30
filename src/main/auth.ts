@@ -2,8 +2,8 @@ import axios from 'axios';
 import { app, safeStorage } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { BACKEND_BASE_URL } from './config';
 
-const BACKEND_BASE_URL = 'http://101.34.210.254';
 const TOKEN_FILENAME = 'auth.bin';
 
 interface RedeemEnvelope { code: number; data?: { token?: string }; message?: string }

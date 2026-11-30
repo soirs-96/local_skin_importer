@@ -8,7 +8,9 @@ import {
   filterSkins,
   isDefaultSkin,
   isOwned,
-  parseServerTime
+  parseServerTime,
+  pickHighlightSkins,
+  rarityPriority
 } from '../skinCatalogLogic';
 
 function skin(partial: Partial<CatalogSkin> & { skinId: number | null }): CatalogSkin {
@@ -315,5 +317,39 @@ describe('computeStats', () => {
 
   it('reports zero coverage for an empty catalog', () => {
     expect(computeStats([], new Set(), 0).skinIdCoverage).toBe(0);
+  });
+});
+
+describe('rarityPriority & pickHighlightSkins', () => {
+  it('ranks ultimate > mythic/prestige > limited > legendary > epic > standard', () => {
+    expect(rarityPriority('终极')).toBeGreaterThan(rarityPriority('神话'));
+    expect(rarityPriority('至臻')).toBeGreaterThan(rarityPriority('周年限定'));
+    expect(rarityPriority('限定')).toBeGreaterThan(rarityPriority('传说'));
+    expect(rarityPriority('传说')).toBeGreaterThan(rarityPriority('史诗'));
+    expect(rarityPriority('史诗')).toBeGreaterThan(rarityPriority('普通'));
+    expect(rarityPriority(null)).toBe(0);
+  });
+
+  it('picks owned high-rarity skins first, skips default/unowned, and respects limit', () => {
+    const rows = [
+      skin({ id: 1, skinId: 1000, rarity: '终极', splashUrl: 'a.jpg' }), // 默认皮应排除
+      skin({ id: 2, skinId: 1001, rarity: '史诗', splashUrl: 'b.jpg', priceRp: 7900 }),
+      skin({ id: 3, skinId: 1002, rarity: '终极', splashUrl: 'c.jpg', priceRp: 19900 }),
+      skin({ id: 4, skinId: 1003, rarity: '神话', splashUrl: 'd.jpg', priceRp: 0 }),
+      skin({ id: 5, skinId: 1004, rarity: '春节限定', splashUrl: 'e.jpg', priceRp: 9900 }),
+      skin({ id: 6, skinId: 1005, rarity: '终极', splashUrl: 'f.jpg', priceRp: 19900 }) // 未拥有
+    ];
+
+    const picked = pickHighlightSkins(rows, new Set([1000, 1001, 1002, 1003, 1004]), new Set([3]), 3);
+    expect(picked.map((s) => s.id)).toEqual([3, 4, 5]);
+  });
+
+  it('prefers unrated skins over rated ones within the same rarity and price', () => {
+    const rows = [
+      skin({ id: 10, skinId: 2001, rarity: '限定', splashUrl: 'a.jpg', priceRp: 9900 }),
+      skin({ id: 11, skinId: 2002, rarity: '限定', splashUrl: 'b.jpg', priceRp: 9900 })
+    ];
+    const picked = pickHighlightSkins(rows, new Set([2001, 2002]), new Set([10]), 12);
+    expect(picked.map((s) => s.id)).toEqual([11, 10]);
   });
 });

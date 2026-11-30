@@ -1,13 +1,18 @@
 <template>
-  <el-card class="llm-card" shadow="never">
-    <template #header>
+  <component :is="embedded ? 'div' : 'el-card'" :class="embedded ? 'llm-embedded' : 'llm-card'" shadow="never">
+    <template v-if="!embedded" #header>
       <div class="card-header">
         <span class="hx-diamond" />
         <span class="hx-label">AI 配置</span>
-        <span class="status-dot" :class="status ? 'is-on' : 'is-off'" />
+        <span class="status-dot" :class="status?.configured ? 'is-on' : 'is-off'" />
         <span class="status-text">{{ statusText }}</span>
       </div>
     </template>
+
+    <div v-if="embedded" class="embedded-status">
+      <span class="status-dot" :class="status?.configured ? 'is-on' : 'is-off'" />
+      <span class="embedded-status-text">当前状态：{{ statusText }}</span>
+    </div>
 
     <div class="meta-row">
       <div class="meta-field">
@@ -35,13 +40,22 @@
       <el-button type="primary" :loading="saving" @click="onSave">保存</el-button>
       <el-button v-if="status?.configured" class="hx-gold" @click="onClear">清除</el-button>
     </div>
-  </el-card>
+  </component>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import type { LlmStatus } from '../../../../shared/match';
+
+defineProps<{
+  /** 嵌入弹窗时去掉外层卡片壳 */
+  embedded?: boolean;
+}>();
+
+const emit = defineEmits<{
+  (e: 'updated', status: LlmStatus): void;
+}>();
 
 const status = ref<LlmStatus | null>(null);
 const apiKey = ref<string>('');
@@ -64,9 +78,11 @@ async function onSave(): Promise<void> {
   }
   saving.value = true;
   try {
-    status.value = await window.api.setLlmApiKey(key);
+    const next = await window.api.setLlmApiKey(key);
+    status.value = next;
     apiKey.value = '';
     ElMessage.success('API Key 已保存');
+    emit('updated', next);
   } catch (e: unknown) {
     ElMessage.error((e as { message?: string }).message ?? '保存失败');
   } finally {
@@ -77,9 +93,11 @@ async function onSave(): Promise<void> {
 async function onClear(): Promise<void> {
   saving.value = true;
   try {
-    status.value = await window.api.clearLlmApiKey();
+    const next = await window.api.clearLlmApiKey();
+    status.value = next;
     apiKey.value = '';
     ElMessage.success('API Key 已清除');
+    emit('updated', next);
   } finally {
     saving.value = false;
   }
@@ -95,6 +113,16 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.embedded-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.embedded-status-text {
+  font-size: 12px;
+  color: var(--hx-text-dim);
 }
 .status-dot {
   width: 7px;

@@ -59,6 +59,7 @@ const mocks = vi.hoisted(() => {
     matchPollerFetchPlayerGames: vi.fn(),
     matchPollerFetchOpponents: vi.fn(),
     matchPollerGetChampionIndex: vi.fn(),
+    matchPollerGetItemIndex: vi.fn(),
     matchPollerSubscribeSettlement: vi.fn(),
     matchPollerGetSettlement: vi.fn(),
     getStoredUserId: vi.fn(),
@@ -82,7 +83,27 @@ const mocks = vi.hoisted(() => {
     fetchRegionUsers: vi.fn(),
     fetchMatchProfile: vi.fn(),
     lobbyOnLogin: vi.fn(),
-    lobbyOnLogout: vi.fn()
+    lobbyOnLogout: vi.fn(),
+    settlementWindowOpen: vi.fn(),
+    settlementWindowClose: vi.fn(),
+    settlementWindowGetState: vi.fn(() => ({ pinned: true, activeTab: 'settlement' })),
+    settlementWindowSetPinned: vi.fn((pinned: boolean) => ({ pinned, activeTab: 'settlement' })),
+    settlementWindowHandle: vi.fn(),
+    settlementWindowHandleChampionLocked: vi.fn(),
+    settlementWindowHandleMatchState: vi.fn(),
+    settlementWindowHandleMatchSnapshot: vi.fn(),
+    settlementWindowIsWindow: vi.fn((_w?: unknown) => false),
+    skinPickerGetState: vi.fn(() => ({ active: false, skins: [] })),
+    skinPickerRefresh: vi.fn(),
+    skinPickerEquip: vi.fn(),
+    skinPickerGetPrefs: vi.fn(() => ({ autoEquipBest: false })),
+    skinPickerSetPrefs: vi.fn((p: { autoEquipBest?: boolean }) => ({
+      autoEquipBest: Boolean(p.autoEquipBest)
+    })),
+    skinPickerSubscribe: vi.fn(() => () => undefined),
+    skinPickerSubscribeChampionLocked: vi.fn(() => () => undefined),
+    skinPickerHandleMatchSnapshot: vi.fn(),
+    skinPickerInvalidateMyRatings: vi.fn()
   };
 });
 
@@ -181,6 +202,7 @@ vi.mock('../match/poller', () => ({
     fetchPlayerGames: mocks.matchPollerFetchPlayerGames,
     fetchOpponents: mocks.matchPollerFetchOpponents,
     getChampionIndex: mocks.matchPollerGetChampionIndex,
+    getItemIndex: mocks.matchPollerGetItemIndex,
     subscribeSettlement: mocks.matchPollerSubscribeSettlement,
     getSettlement: mocks.matchPollerGetSettlement
   }
@@ -238,6 +260,35 @@ vi.mock('../lobby/service', () => ({
   }
 }));
 
+// 局末结算副窗口会真的 new BrowserWindow,单测里换掉。
+vi.mock('../settlementWindow', () => ({
+  settlementWindow: {
+    open: mocks.settlementWindowOpen,
+    close: mocks.settlementWindowClose,
+    getState: mocks.settlementWindowGetState,
+    setPinned: mocks.settlementWindowSetPinned,
+    handleSettlement: mocks.settlementWindowHandle,
+    handleChampionLocked: mocks.settlementWindowHandleChampionLocked,
+    handleMatchState: mocks.settlementWindowHandleMatchState,
+    handleMatchSnapshot: mocks.settlementWindowHandleMatchSnapshot,
+    isWindow: mocks.settlementWindowIsWindow
+  }
+}));
+
+vi.mock('../match/skinPicker', () => ({
+  skinPickerService: {
+    getState: mocks.skinPickerGetState,
+    refresh: mocks.skinPickerRefresh,
+    equipSkin: mocks.skinPickerEquip,
+    getPrefs: mocks.skinPickerGetPrefs,
+    setPrefs: mocks.skinPickerSetPrefs,
+    subscribe: mocks.skinPickerSubscribe,
+    subscribeChampionLocked: mocks.skinPickerSubscribeChampionLocked,
+    handleMatchSnapshot: mocks.skinPickerHandleMatchSnapshot,
+    invalidateMyRatingsCache: mocks.skinPickerInvalidateMyRatings
+  }
+}));
+
 // Importing the preload module is itself the behavior under test: it exposes the bridge.
 await import('../../preload/index');
 
@@ -266,6 +317,17 @@ type ExposedApi = {
   sendLobbyMessage: (text: string) => unknown;
   inviteLobbyPlayer: (nickname: string, gameId: string) => unknown;
   getLobbyPlayerProfile: (query: { nickname: string; gameId: string }) => unknown;
+  openSettlementWindow: () => unknown;
+  closeSettlementWindow: () => unknown;
+  getSettlementWindowState: () => unknown;
+  setSettlementWindowPinned: (pinned: boolean) => unknown;
+  getSkinPickerState: () => unknown;
+  refreshSkinPicker: () => unknown;
+  equipSkin: (riotSkinId: number) => unknown;
+  getSkinPickerPrefs: () => unknown;
+  setSkinPickerPrefs: (prefs: { autoEquipBest?: boolean }) => unknown;
+  getItemIndex: () => unknown;
+  openLlmConfig: () => unknown;
 };
 
 function handlerFor(channel: string): Handler {
@@ -295,6 +357,37 @@ describe('IPC wiring', () => {
     mocks.saveToken.mockReset();
     mocks.lobbyOnLogin.mockReset();
     mocks.lobbyOnLogout.mockReset();
+    mocks.settlementWindowOpen.mockReset();
+    mocks.settlementWindowClose.mockReset();
+    mocks.settlementWindowGetState.mockReset();
+    mocks.settlementWindowGetState.mockReturnValue({ pinned: true, activeTab: 'settlement' });
+    mocks.settlementWindowSetPinned.mockReset();
+    mocks.settlementWindowSetPinned.mockImplementation((pinned: boolean) => ({
+      pinned,
+      activeTab: 'settlement'
+    }));
+    mocks.settlementWindowHandle.mockReset();
+    mocks.settlementWindowHandleChampionLocked.mockReset();
+    mocks.settlementWindowHandleMatchState.mockReset();
+    mocks.settlementWindowHandleMatchSnapshot.mockReset();
+    mocks.settlementWindowIsWindow.mockReset();
+    mocks.settlementWindowIsWindow.mockReturnValue(false);
+    mocks.skinPickerGetState.mockReset();
+    mocks.skinPickerGetState.mockReturnValue({ active: false, skins: [] });
+    mocks.skinPickerRefresh.mockReset();
+    mocks.skinPickerEquip.mockReset();
+    mocks.skinPickerGetPrefs.mockReset();
+    mocks.skinPickerGetPrefs.mockReturnValue({ autoEquipBest: false });
+    mocks.skinPickerSetPrefs.mockReset();
+    mocks.skinPickerSetPrefs.mockImplementation((p: { autoEquipBest?: boolean }) => ({
+      autoEquipBest: Boolean(p.autoEquipBest)
+    }));
+    mocks.skinPickerSubscribe.mockReset();
+    mocks.skinPickerSubscribe.mockReturnValue(() => undefined);
+    mocks.skinPickerSubscribeChampionLocked.mockReset();
+    mocks.skinPickerSubscribeChampionLocked.mockReturnValue(() => undefined);
+    mocks.skinPickerHandleMatchSnapshot.mockReset();
+    mocks.skinPickerInvalidateMyRatings.mockReset();
     mocks.getAuthStatus.mockReset();
     mocks.clearStoredToken.mockReset();
     mocks.getStoredToken.mockReset();
@@ -311,6 +404,7 @@ describe('IPC wiring', () => {
     mocks.matchPollerFetchPlayerGames.mockReset();
     mocks.matchPollerFetchOpponents.mockReset();
     mocks.matchPollerGetChampionIndex.mockReset();
+    mocks.matchPollerGetItemIndex.mockReset();
     mocks.matchPollerSubscribeSettlement.mockReset();
     mocks.matchPollerGetSettlement.mockReset();
     mocks.getStoredUserId.mockReset();
@@ -379,6 +473,17 @@ describe('IPC wiring', () => {
     api.sendLobbyMessage('来两把');
     api.inviteLobbyPlayer('林俊杰', '18557');
     api.getLobbyPlayerProfile({ nickname: '林俊杰', gameId: '18557' });
+    api.openSettlementWindow();
+    api.closeSettlementWindow();
+    api.getSettlementWindowState();
+    api.setSettlementWindowPinned(false);
+    api.getSkinPickerState();
+    api.refreshSkinPicker();
+    api.equipSkin(103007);
+    api.getSkinPickerPrefs();
+    api.setSkinPickerPrefs({ autoEquipBest: true });
+    api.getItemIndex();
+    api.openLlmConfig();
 
     expect(mocks.ipcRendererInvoke.mock.calls).toEqual([
       ['lcu:check-status'],
@@ -402,11 +507,22 @@ describe('IPC wiring', () => {
       ['lobby:set-public', { publicVisible: true }],
       ['lobby:send', { text: '来两把' }],
       ['lobby:invite', { nickname: '林俊杰', gameId: '18557' }],
-      ['lobby:player-profile', { nickname: '林俊杰', gameId: '18557' }]
+      ['lobby:player-profile', { nickname: '林俊杰', gameId: '18557' }],
+      ['settlement:open'],
+      ['settlement:close'],
+      ['settlement:get-window-state'],
+      ['settlement:set-pinned', { pinned: false }],
+      ['skin-picker:get-state'],
+      ['skin-picker:refresh'],
+      ['skin-picker:equip', { riotSkinId: 103007 }],
+      ['skin-picker:get-prefs'],
+      ['skin-picker:set-prefs', { autoEquipBest: true }],
+      ['match:get-item-index'],
+      ['llm:open-config']
     ]);
   });
 
-  it('registers all 40 ipc channels on call to registerIpcHandlers', () => {
+  it('registers all 51 ipc channels on call to registerIpcHandlers', () => {
     expect(mocks.ipcMainHandle.mock.calls.map(([channel]) => channel)).toEqual([
       'lcu:check-status',
       'lcu:fetch-skins',
@@ -430,15 +546,26 @@ describe('IPC wiring', () => {
       'match:fetch-player-games',
       'match:get-opponents',
       'match:get-champion-index',
+      'match:get-item-index',
       'match:get-recommendation',
       'match:recommend',
       'match:get-settlement',
+      'settlement:open',
+      'settlement:close',
+      'settlement:get-window-state',
+      'settlement:set-pinned',
+      'skin-picker:get-state',
+      'skin-picker:refresh',
+      'skin-picker:equip',
+      'skin-picker:get-prefs',
+      'skin-picker:set-prefs',
       'rating:submit',
       'rating:my-list',
       'rating:skin-stats',
       'llm:get-status',
       'llm:set-key',
       'llm:clear-key',
+      'llm:open-config',
       'tools:get-auto-accept',
       'tools:set-auto-accept',
       'tools:set-auto-accept-delay',
@@ -545,6 +672,100 @@ describe('IPC wiring', () => {
 
   it('match:get-settlement 没有结算时返回 null', async () => {
     await expect(invoke('match:get-settlement')).resolves.toBeNull();
+  });
+
+  it('settlement 副窗口控制通道正确转发给 settlementWindow', async () => {
+    await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
+    expect(mocks.settlementWindowOpen).toHaveBeenCalledWith({ focus: true, tab: 'settlement' });
+
+    mocks.matchPollerGetSnapshot.mockReturnValue({
+      state: 'champ_select',
+      champSelect: { myChampionLocked: false }
+    });
+    await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
+    expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
+      focus: true,
+      tab: 'ai-recommend'
+    });
+
+    mocks.matchPollerGetSnapshot.mockReturnValue({
+      state: 'champ_select',
+      champSelect: { myChampionLocked: true }
+    });
+    await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
+    expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
+      focus: true,
+      tab: 'skin-picker'
+    });
+
+    await expect(invoke('settlement:close')).resolves.toEqual({ ok: true });
+    expect(mocks.settlementWindowClose).toHaveBeenCalledTimes(1);
+
+    await expect(invoke('settlement:get-window-state')).resolves.toEqual({
+      pinned: true,
+      activeTab: 'settlement'
+    });
+
+    await expect(invoke('settlement:set-pinned', {}, { pinned: false })).resolves.toEqual({
+      pinned: false,
+      activeTab: 'settlement'
+    });
+    expect(mocks.settlementWindowSetPinned).toHaveBeenCalledWith(false);
+
+    await expect(invoke('settlement:set-pinned', {}, { pinned: 'yes' })).rejects.toThrow();
+  });
+
+  it('llm:open-config 会唤醒主窗口并通知打开 AI Key 配置弹窗', async () => {
+    const fakeMainWin = {
+      isDestroyed: () => false,
+      isMinimized: () => true,
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+      webContents: { send: vi.fn() }
+    };
+    const fakeSubWin = {
+      isDestroyed: () => false,
+      isMinimized: () => false,
+      restore: vi.fn(),
+      show: vi.fn(),
+      focus: vi.fn(),
+      webContents: { send: vi.fn() }
+    };
+    mocks.getAllWindows.mockReturnValueOnce([fakeSubWin, fakeMainWin] as never);
+    mocks.settlementWindowIsWindow.mockImplementation((w) => w === fakeSubWin);
+
+    await expect(invoke('llm:open-config')).resolves.toEqual({ ok: true });
+    expect(fakeMainWin.restore).toHaveBeenCalledTimes(1);
+    expect(fakeMainWin.show).toHaveBeenCalledTimes(1);
+    expect(fakeMainWin.focus).toHaveBeenCalledTimes(1);
+    expect(fakeMainWin.webContents.send).toHaveBeenCalledWith('llm:open-config-modal');
+    expect(fakeSubWin.focus).not.toHaveBeenCalled();
+  });
+
+  it('skin-picker 通道正确转发给 skinPickerService', async () => {
+    mocks.skinPickerEquip.mockResolvedValue({ ok: true, riotSkinId: 103007 });
+    await expect(invoke('skin-picker:equip', {}, { riotSkinId: 103007 })).resolves.toEqual({
+      ok: true,
+      riotSkinId: 103007
+    });
+    expect(mocks.skinPickerEquip).toHaveBeenCalledWith(103007);
+    await expect(invoke('skin-picker:equip', {}, { riotSkinId: 'bad' })).rejects.toThrow();
+
+    await expect(invoke('skin-picker:set-prefs', {}, { autoEquipBest: true })).resolves.toEqual({
+      autoEquipBest: true
+    });
+    await expect(invoke('skin-picker:set-prefs', {}, { autoEquipBest: 1 })).rejects.toThrow();
+  });
+
+  it('局末结算事件会转发给 settlementWindow.handleSettlement', () => {
+    const listener = mocks.matchPollerSubscribeSettlement.mock.calls[0]?.[0] as
+      | ((local: { key: string }) => void)
+      | undefined;
+    expect(listener).toBeTypeOf('function');
+    const local = { key: 'game-99' };
+    listener?.(local);
+    expect(mocks.settlementWindowHandle).toHaveBeenCalledWith(local);
   });
 
   it('rating:submit 缺参数时抛错', async () => {
@@ -1185,7 +1406,7 @@ describe('IPC wiring', () => {
   });
 
   it('match:recommend asks the service for the current session', async () => {
-    const session = { myTeam: [], theirTeam: [], myRole: 'MIDDLE', myChampionId: 1, mySkinId: 0, mySelectedSkinId: -1, myCellId: 3, bannedChampions: [] };
+    const session = { myTeam: [], theirTeam: [], myRole: 'MIDDLE', myChampionId: 1, myChampionLocked: true, mySkinId: 0, mySelectedSkinId: -1, myCellId: 3, bannedChampions: [] };
     const state = { markdown: 'x', usedFallback: false, error: null, inflight: false, generatedAt: 1 };
     mocks.matchPollerGetSnapshot.mockReturnValue({ champSelect: session });
     mocks.requestRecommendation.mockResolvedValue(state);

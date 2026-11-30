@@ -23,22 +23,27 @@
           </template>
         </div>
 
-        <el-select v-model="mode" class="mode-filter" size="small">
-          <el-option label="全部模式" :value="ALL_MODES" />
-          <el-option
-            v-for="option in modeOptions"
-            :key="option.key"
-            :label="`${option.label} (${option.count})`"
-            :value="option.key"
-          />
-        </el-select>
-
         <el-select v-model="filter" class="filter" size="small">
           <el-option label="全部" value="all" />
           <el-option label="只看胜利" value="win" />
           <el-option label="只看失败" value="lose" />
         </el-select>
       </div>
+    </div>
+
+    <!-- 一键模式快捷胶囊切换 -->
+    <div class="mode-pills">
+      <button
+        v-for="pill in modePills"
+        :key="pill.key"
+        type="button"
+        class="mode-pill"
+        :class="{ 'is-active': mode === pill.key, 'is-empty': pill.count === 0 && pill.key !== ALL_MODES }"
+        @click="mode = pill.key"
+      >
+        <span>{{ pill.label }}</span>
+        <span v-if="pill.count !== null" class="pill-count">{{ pill.count }}</span>
+      </button>
     </div>
 
     <div v-if="loading" class="state hx-label">正在从腾讯拉取对局…</div>
@@ -166,16 +171,43 @@ const filter = ref<Filter>('all');
 const mode = ref<string>(ALL_MODES);
 const expandedId = ref<string | null>(null);
 
-/**
- * 模式筛选的下拉选项 —— 只列已加载对局里真实存在的模式。
- *
- * 列出没有数据的模式没用,点进去是空列表,反而像坏了。
- */
 const modeOptions = computed(() => matchModeOptions(props.games));
 
-// 换人之后原来选的模式可能不存在了 —— 那就退回「全部」。
-watch(modeOptions, (options) => {
-  if (mode.value !== ALL_MODES && !options.some((option) => option.key === mode.value)) {
+interface ModePill {
+  key: string;
+  label: string;
+  count: number | null;
+}
+
+const PRIMARY_MODE_PILLS: readonly { key: string; label: string }[] = [
+  { key: ALL_MODES, label: '全部' },
+  { key: 'solo', label: '单双排' },
+  { key: 'flex', label: '灵活组排' },
+  { key: 'aram', label: '大乱斗' }
+];
+
+/**
+ * 快捷胶囊标签:常驻 4 个核心模式(全部 / 单双排 / 灵活组排 / 大乱斗),
+ * 若已加载对局里还存在匹配/闪击等其他模式则顺带追加在后面。
+ */
+const modePills = computed<ModePill[]>(() => {
+  const counts = new Map(modeOptions.value.map((opt) => [opt.key, opt.count]));
+  const primaryKeys = new Set<string>(PRIMARY_MODE_PILLS.map((p) => p.key));
+  const pills: ModePill[] = PRIMARY_MODE_PILLS.map((p) => ({
+    key: p.key,
+    label: p.label,
+    count: p.key === ALL_MODES ? props.games.length : (counts.get(p.key) ?? 0)
+  }));
+  for (const opt of modeOptions.value) {
+    if (primaryKeys.has(opt.key)) continue;
+    pills.push({ key: opt.key, label: opt.label, count: opt.count });
+  }
+  return pills;
+});
+
+// 换人之后若选中的是动态追加的冷门模式且新玩家没有,退回「全部」
+watch(modePills, (pills) => {
+  if (mode.value !== ALL_MODES && !pills.some((pill) => pill.key === mode.value)) {
     mode.value = ALL_MODES;
   }
 });
@@ -328,10 +360,51 @@ function formatTime(timestampMs: number): string {
   background: var(--hx-panel-3);
 }
 .filter {
-  width: 110px;
+  width: 102px;
 }
-.mode-filter {
-  width: 132px;
+.mode-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--hx-panel);
+  border-bottom: 1px solid var(--hx-line);
+}
+.mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-panel-2);
+  color: var(--hx-text-dim);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 0.12s,
+    border-color 0.12s,
+    background 0.12s;
+}
+.mode-pill:hover {
+  color: var(--hx-gold);
+  border-color: var(--hx-line-strong);
+}
+.mode-pill.is-active {
+  color: var(--hx-blue-bright);
+  border-color: var(--hx-blue);
+  background: var(--hx-tint-blue-soft);
+}
+.mode-pill.is-empty:not(.is-active) {
+  opacity: 0.58;
+}
+.pill-count {
+  font-family: monospace;
+  font-size: 10px;
+  opacity: 0.8;
 }
 .state {
   padding: 22px 14px;

@@ -3,6 +3,7 @@ import { getStoredToken } from '../auth';
 import { matchPoller } from './poller';
 import { gameTitle, laneLabel, roleLabel } from '../../shared/gameLabels';
 import type { PlayerGame, PlayerLookup } from '../../shared/match';
+import { BACKEND_BASE_URL } from '../config';
 
 /**
  * 后台「战绩查询」的桌面端执行器。
@@ -16,7 +17,6 @@ import type { PlayerGame, PlayerLookup } from '../../shared/match';
  * <p>没登录就领不了 —— 桌面 token 领任务,别的端领不走。
  */
 
-const BACKEND_BASE_URL = 'http://101.34.210.254';
 /** 多久领一次任务。桌面端本来就 2 秒轮询一次客户端,5 秒不算多。 */
 const CLAIM_INTERVAL_MS = 5_000;
 /** 领任务/回传的超时。查战绩本身慢,那是另一条请求。 */

@@ -1,7 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
 import { lcuIconUrl } from '../../shared/icons';
 import { isRoleQuestItem } from '../../shared/gameLabels';
-import type { ChampionIndexEntry } from '../../shared/recommendation';
+import type { ChampionIndexEntry, ItemIndexEntry } from '../../shared/recommendation';
 import { setChampionFiles, setIconVersion } from './iconMeta';
 import { patchCandidates } from './patchVersion';
 
@@ -752,6 +752,20 @@ export function championIndexEntries(data: StaticData): ChampionIndexEntry[] {
   for (const [id, info] of data.champions) {
     if (!info.name) continue;
     out.push({ id, name: info.name, nameEn: info.nameEn });
+  }
+  return out;
+}
+
+/**
+ * 装备名 → 编号 的对照表。
+ *
+ * 副窗口 AI 推荐区靠它把 AI 给出的装备名称匹配到本机 `lcuicon://item/{id}.png` 图标。
+ */
+export function itemIndexEntries(data: StaticData): ItemIndexEntry[] {
+  const out: ItemIndexEntry[] = [];
+  for (const [id, info] of data.items) {
+    if (!info.name) continue;
+    out.push({ id, name: info.name });
   }
   return out;
 }

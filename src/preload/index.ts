@@ -17,9 +17,10 @@ import type {
   LocalSettlement,
   MySkinRating,
   SettlementView,
+  SettlementWindowState,
   SkinRatingStats
 } from '../shared/settlement';
-import type { ChampionIndexEntry } from '../shared/recommendation';
+import type { ChampionIndexEntry, ItemIndexEntry } from '../shared/recommendation';
 import type { DevLogLine } from '../shared/dev';
 import type { AutoAcceptState } from '../shared/autoAccept';
 import type {
@@ -36,6 +37,16 @@ import type { BindingInfo } from '../shared/binding';
 import type { LcuDiagnosis, LcuFailureCode } from '../main/lcu/types';
 import { LOBBY_EVENT_CHANNEL } from '../shared/lobby';
 import type { LobbyInviteResult, LobbyPlayerProfile, LobbyState } from '../shared/lobby';
+import {
+  OPEN_LLM_CONFIG_CHANNEL,
+  SECONDARY_WINDOW_TAB_CHANNEL,
+  SKIN_PICKER_CHANNEL,
+  type EquipSkinResult,
+  type SecondaryWindowTab,
+  type SkinPickerItem,
+  type SkinPickerPrefs,
+  type SkinPickerSnapshot
+} from '../shared/skinPicker';
 
 export type { AutoAcceptState, AutoAcceptStatus } from '../shared/autoAccept';
 export type { RegionUser, RegionUsersQuery, RegionUsersResult } from '../shared/regionUsers';
@@ -86,7 +97,7 @@ export type {
   LobbyStats
 } from '../shared/lobby';
 
-export type { ChampionIndexEntry } from '../shared/recommendation';
+export type { ChampionIndexEntry, ItemIndexEntry } from '../shared/recommendation';
 
 export type {
   LocalSettlement,
@@ -96,9 +107,18 @@ export type {
   MySkinRating,
   SettlementSkin,
   SettlementView,
+  SettlementWindowState,
   SkinRatingStats,
   UsedSkin
 } from '../shared/settlement';
+
+export type {
+  EquipSkinResult,
+  SecondaryWindowTab,
+  SkinPickerItem,
+  SkinPickerPrefs,
+  SkinPickerSnapshot
+} from '../shared/skinPicker';
 
 export interface LcuStatus {
   running: boolean;
@@ -297,11 +317,25 @@ const api = {
   getRecommendation: (): Promise<RecommendationState> => invoke('match:get-recommendation'),
   /** 英雄名 → 编号 的对照表 —— 界面靠它把 AI 给的英雄名配上头像 */
   getChampionIndex: (): Promise<ChampionIndexEntry[]> => invoke('match:get-champion-index'),
+  /** 装备名 → 编号 的对照表 —— 副窗口 AI 推荐靠它渲染 6 件核心装备图标流 */
+  getItemIndex: (): Promise<ItemIndexEntry[]> => invoke('match:get-item-index'),
   /** 拿当前选人会话去生成推荐 */
   requestRecommendation: (): Promise<RecommendationState> => invoke('match:recommend'),
   getLlmStatus: (): Promise<LlmStatus> => invoke('llm:get-status'),
   setLlmApiKey: (apiKey: string): Promise<LlmStatus> => invoke('llm:set-key', { apiKey }),
   clearLlmApiKey: (): Promise<LlmStatus> => invoke('llm:clear-key'),
+  /** 从副窗口唤醒主窗口并弹出 AI Key 配置对话框 */
+  openLlmConfig: (): Promise<{ ok: true }> => invoke('llm:open-config'),
+  /** 主窗口监听副窗口发来的「打开 AI Key 配置弹窗」请求 */
+  onOpenLlmConfig: (cb: () => void): (() => void) => {
+    const listener = (): void => {
+      cb();
+    };
+    ipcRenderer.on(OPEN_LLM_CONFIG_CHANNEL, listener);
+    return () => {
+      ipcRenderer.removeListener(OPEN_LLM_CONFIG_CHANNEL, listener);
+    };
+  },
 
   // ---- 实用功能 ------------------------------------------------------------
   /** 自动接受对局的当前状态 */
@@ -347,9 +381,54 @@ const api = {
     };
   },
 
-  // ---- 局末结算 ------------------------------------------------------------
+  // ---- 局末结算 & 副窗口 ----------------------------------------------------
   /** 取完整的那份结算;null = 还没打过一局 */
   getSettlement: (): Promise<SettlementView | null> => invoke('match:get-settlement'),
+  /** 手动打开(或唤起)对局浮窗,可选指定初始标签页 */
+  openSettlementWindow: (tab?: SecondaryWindowTab): Promise<{ ok: true }> =>
+    tab ? invoke('settlement:open', tab) : invoke('settlement:open'),
+  /** 关闭对局浮窗 */
+  closeSettlementWindow: (): Promise<{ ok: true }> => invoke('settlement:close'),
+  /** 取对局浮窗状态(置顶状态 + 当前标签页) */
+  getSettlementWindowState: (): Promise<SettlementWindowState> =>
+    invoke('settlement:get-window-state'),
+  /** 切换对局浮窗是否置顶 */
+  setSettlementWindowPinned: (pinned: boolean): Promise<SettlementWindowState> =>
+    invoke('settlement:set-pinned', { pinned }),
+  /** 订阅主进程要求副窗口切换标签页的事件 */
+  onSecondaryWindowTab: (cb: (tab: SecondaryWindowTab) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, tab: SecondaryWindowTab): void => {
+      cb(tab);
+    };
+    ipcRenderer.on(SECONDARY_WINDOW_TAB_CHANNEL, listener);
+    return () => {
+      ipcRenderer.removeListener(SECONDARY_WINDOW_TAB_CHANNEL, listener);
+    };
+  },
+
+  // ---- 选人选皮推荐 --------------------------------------------------------
+  /** 取当前英雄的已拥有皮肤评分榜快照 */
+  getSkinPickerState: (): Promise<SkinPickerSnapshot> => invoke('skin-picker:get-state'),
+  /** 刷新当前英雄的已拥有皮肤与评分 */
+  refreshSkinPicker: (): Promise<SkinPickerSnapshot> => invoke('skin-picker:refresh'),
+  /** 一键给客户端装备指定皮肤 */
+  equipSkin: (riotSkinId: number): Promise<EquipSkinResult> =>
+    invoke('skin-picker:equip', { riotSkinId }),
+  /** 取选皮推荐偏好 */
+  getSkinPickerPrefs: (): Promise<SkinPickerPrefs> => invoke('skin-picker:get-prefs'),
+  /** 写选皮推荐偏好 */
+  setSkinPickerPrefs: (prefs: Partial<SkinPickerPrefs>): Promise<SkinPickerPrefs> =>
+    invoke('skin-picker:set-prefs', prefs),
+  /** 订阅主进程推来的选皮推荐快照 */
+  onSkinPickerState: (cb: (snapshot: SkinPickerSnapshot) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, snapshot: SkinPickerSnapshot): void => {
+      cb(snapshot);
+    };
+    ipcRenderer.on(SKIN_PICKER_CHANNEL, listener);
+    return () => {
+      ipcRenderer.removeListener(SKIN_PICKER_CHANNEL, listener);
+    };
+  },
   /** 提交皮肤评分 */
   submitRating: (payload: {
     skinId: number;

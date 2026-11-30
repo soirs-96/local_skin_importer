@@ -252,3 +252,74 @@ export function matchChampion(label: string, index: ChampionIndex): ChampionMatc
   }
   return null;
 }
+
+/* -------------------------------------------------------------------------- */
+/*                                装备名对照                                    */
+/* -------------------------------------------------------------------------- */
+
+/** 对照表里的一条装备。 */
+export interface ItemIndexEntry {
+  id: number;
+  name: string;
+}
+
+/** 规范化名字 → 装备条目。 */
+export type ItemIndex = Map<string, ItemIndexEntry>;
+
+/** 认出来的装备。 */
+export interface ItemMatch {
+  id: number;
+  name: string;
+}
+
+/** 建装备对照表 —— 优先保留较小有效 id(召唤师峡谷常规装备通常优先于模式变体)。 */
+export function buildItemIndex(entries: ItemIndexEntry[]): ItemIndex {
+  const index: ItemIndex = new Map();
+  const sorted = [...entries].sort((a, b) => a.id - b.id);
+  for (const entry of sorted) {
+    if (!Number.isInteger(entry.id) || entry.id <= 0 || !entry.name) continue;
+    const key = normalizeChampionName(entry.name);
+    if (!key || index.has(key)) continue;
+    index.set(key, entry);
+  }
+  return index;
+}
+
+/**
+ * 从一段文字里认出装备。
+ *
+ * 先整段精确匹配，再按常见分隔符拆段匹配，最后做最长包含匹配(如「核心装：中娅沙漏」→ 中娅沙漏)。
+ */
+export function matchItem(label: string, index: ItemIndex): ItemMatch | null {
+  const text = cleanItem(label);
+  if (!text || index.size === 0) return null;
+
+  const normalizedWhole = normalizeChampionName(text);
+  const whole = index.get(normalizedWhole);
+  if (whole) return { id: whole.id, name: whole.name };
+
+  const segments: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (!SEPARATORS.has(text[i])) continue;
+    if (i > start) segments.push(text.slice(start, i));
+    start = i + 1;
+  }
+  if (start < text.length) segments.push(text.slice(start));
+
+  for (const seg of segments) {
+    const hit = index.get(normalizeChampionName(seg));
+    if (hit) return { id: hit.id, name: hit.name };
+  }
+
+  // 最长子串兜底(限定至少 2 个字符，避免单字误匹配)
+  let best: ItemIndexEntry | null = null;
+  let bestLen = 1;
+  for (const [key, entry] of index) {
+    if (key.length > bestLen && normalizedWhole.includes(key)) {
+      best = entry;
+      bestLen = key.length;
+    }
+  }
+  return best ? { id: best.id, name: best.name } : null;
+}

@@ -1,13 +1,18 @@
 import axios from 'axios';
 import { clearStoredToken, getStoredToken } from './auth';
+import { BACKEND_BASE_URL } from './config';
 
-const BACKEND_BASE_URL = 'http://101.34.210.254';
 const CATALOG_TIMEOUT_MS = 60_000;
 const OWNED_TIMEOUT_MS = 30_000;
 /** 补拉时的分页大小 */
 const CATALOG_PAGE_SIZE = 2000;
 /** 首次请求的「大页」,正常一次就能拿完 1.2 万条 */
 const CATALOG_FIRST_PAGE_SIZE = 20000;
+/** 主进程目录缓存时长(10 分钟)—— 选人阶段切英雄时直接复用,不必反复拉 1.2 万条。 */
+const CATALOG_CACHE_TTL_MS = 10 * 60_000;
+
+let catalogCache: { records: CatalogSkin[]; fetchedAt: number } | null = null;
+let catalogInflight: Promise<CatalogSkin[]> | null = null;
 
 export interface CatalogSkin {
   id: number;
@@ -118,11 +123,46 @@ export async function fetchCatalog(): Promise<CatalogResult> {
   const skinIdFieldPresent =
     raw.length > 0 && Object.prototype.hasOwnProperty.call(raw[0], 'skinId');
 
+  const records = raw.map(toCatalogSkin);
+  catalogCache = { records, fetchedAt: Date.now() };
   return {
     total: first.total,
-    records: raw.map(toCatalogSkin),
+    records,
     skinIdFieldPresent
   };
+}
+
+/**
+ * 按英雄编号(Riot championId)取站内目录里该英雄的全部皮肤。
+ *
+ * 复用 10 分钟主进程目录缓存,首次选人拉一次后后续切英雄都是内存命中(<1ms)。
+ * 按 `Math.floor(skinId / 1000) === championId` 匹配,避免后端自增 heroId 与 Riot championId 不一致。
+ */
+export async function fetchCatalogSkinsByChampion(championId: number): Promise<CatalogSkin[]> {
+  if (!Number.isFinite(championId) || championId <= 0) return [];
+  const now = Date.now();
+  let records: CatalogSkin[];
+  if (catalogCache && now - catalogCache.fetchedAt < CATALOG_CACHE_TTL_MS) {
+    records = catalogCache.records;
+  } else {
+    if (!catalogInflight) {
+      catalogInflight = fetchCatalog()
+        .then((res) => res.records)
+        .finally(() => {
+          catalogInflight = null;
+        });
+    }
+    records = await catalogInflight;
+  }
+  const seen = new Set<number>();
+  const out: CatalogSkin[] = [];
+  for (const r of records) {
+    if (typeof r.skinId !== 'number' || Math.floor(r.skinId / 1000) !== championId) continue;
+    if (seen.has(r.skinId)) continue;
+    seen.add(r.skinId);
+    out.push(r);
+  }
+  return out;
 }
 
 /**

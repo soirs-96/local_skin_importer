@@ -3,121 +3,125 @@
     <div class="page-head">
       <span class="hx-diamond" />
       <span class="page-title">实用功能</span>
-      <span class="page-hint">跟游戏客户端直接打交道的那些小工具</span>
+      <span class="page-hint">对局自动化辅助与同大区双排找搭子</span>
     </div>
 
-    <el-card class="tool-card" shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span class="hx-diamond" />
-          <span class="hx-label">自动接受对局</span>
-          <span class="status-dot" :class="dotClass" />
-          <span class="status-text">{{ statusText }}</span>
-          <el-switch
-            class="switch"
-            :model-value="state?.enabled ?? false"
-            active-text="开启"
-            inactive-text="关闭"
-            @change="onToggle"
-          />
-        </div>
-      </template>
-
-      <div class="meta-row">
-        <div class="meta-field">
-          <span class="hx-label">客户端阶段</span>
-          <span class="meta-value">{{ phaseText }}</span>
-        </div>
-        <div class="meta-field">
-          <span class="hx-label">接受延时</span>
-          <el-select
-            class="delay-select"
-            size="small"
-            :model-value="state?.delaySeconds ?? DEFAULT_ACCEPT_DELAY_SECONDS"
-            @change="onDelayChange"
-          >
-            <el-option
-              v-for="sec in ACCEPT_DELAY_OPTIONS"
-              :key="sec"
-              :label="sec === 0 ? '不等待' : sec + ' 秒'"
-              :value="sec"
+    <!-- 等高左右双栏 -->
+    <div class="tools-grid">
+      <!-- 左栏：对局自动化 -->
+      <el-card class="tool-card automation-card" shadow="never">
+        <template #header>
+          <div class="card-header">
+            <span class="hx-diamond" />
+            <span class="hx-label">对局自动化</span>
+            <span class="status-dot" :class="dotClass" />
+            <span class="status-text">{{ statusText }}</span>
+            <el-tooltip
+              placement="top"
+              content="仅在匹配弹窗与锁人确认阶段自动点击；不替你选英雄、不自动排位，倒计时期间改主意可随时取消。"
+            >
+              <span class="help-badge" tabindex="0">?</span>
+            </el-tooltip>
+            <el-switch
+              class="switch"
+              :model-value="state?.enabled ?? false"
+              active-text="开启"
+              inactive-text="关闭"
+              @change="onToggle"
             />
-          </el-select>
-        </div>
-        <div class="meta-field">
-          <span class="hx-label">倒计时</span>
-          <span class="meta-value" :class="{ 'meta-value--hot': countdownActive }">
-            {{ countdownText }}
-          </span>
-        </div>
-        <div class="meta-field">
-          <span class="hx-label">已接受</span>
-          <span class="meta-value">{{ state?.acceptedCount ?? 0 }} 次</span>
-        </div>
-        <div class="meta-field">
-          <span class="hx-label">最近一次</span>
-          <span class="meta-value">{{ lastAcceptedText }}</span>
-        </div>
-      </div>
+          </div>
+        </template>
 
-      <div v-if="state?.lastError" class="warn-row">
-        {{ state.lastError }}
-      </div>
-
-      <div class="tip-row">
-        <p class="tip-line">什么时候会触发:</p>
-        <ul class="tip-list">
-          <li>匹配成功后的「接受对局」弹窗 —— 自动点掉。</li>
-          <li>选人阶段锁定英雄后 —— 自动点确认。</li>
-        </ul>
-        <p class="tip-line">倒计时期间你还能改主意:</p>
-        <ul class="tip-list">
-          <li>先等「接受延时」那么久,再动手 —— 不给你反应时间就太霸道了。</li>
-          <li>这段时间里换英雄,倒计时重新开始。</li>
-          <li>自己在客户端里点了接受,倒计时也会自己取消。</li>
-        </ul>
-        <p class="tip-line">它不会做的事:</p>
-        <ul class="tip-list">
-          <li>不替你选英雄 —— 锁定英雄这一步仍然由你决定。</li>
-          <li>不替你开局排位 —— 只在客户端已经弹出对局时动作。</li>
-        </ul>
-      </div>
-    </el-card>
-
-    <el-card class="tool-card" shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span class="hx-diamond hx-diamond--blue" />
-          <span class="hx-label">开黑大厅</span>
-          <span class="status-text">实时聊天 · 在线玩家 · 一键拉人</span>
-          <el-button class="region-fetch" type="primary" size="small" @click="goLobby">
-            进入大厅
-          </el-button>
+        <div class="auto-subtitle">
+          <span>自动接受对局与选人确认</span>
+          <span class="auto-sub-hint">应用在后台同样生效</span>
         </div>
-      </template>
-      <div class="tip-row">
-        <p class="tip-line">大厅跟「同区开黑搭子」的区别:</p>
-        <ul class="tip-list">
-          <li>大厅是实时的 —— 能看到谁在线、他在不在打游戏。</li>
-          <li>大厅里能直接聊天约人,不用复制ID再加好友。</li>
-          <li>空闲的人可以直接被拉进你的自定义房间。</li>
-        </ul>
-      </div>
-    </el-card>
 
-    <!-- 同区开黑搭子:把同一个大区的人拉出来,复制游戏ID去加好友 -->
-    <RegionBuddyCard />
+        <div class="meta-grid">
+          <div class="meta-tile">
+            <span class="hx-label">客户端阶段</span>
+            <span class="meta-value">{{ phaseText }}</span>
+          </div>
+          <div class="meta-tile">
+            <span class="hx-label">接受延时</span>
+            <el-select
+              class="delay-select"
+              size="small"
+              :model-value="state?.delaySeconds ?? DEFAULT_ACCEPT_DELAY_SECONDS"
+              @change="onDelayChange"
+            >
+              <el-option
+                v-for="sec in ACCEPT_DELAY_OPTIONS"
+                :key="sec"
+                :label="sec === 0 ? '不等待' : sec + ' 秒'"
+                :value="sec"
+              />
+            </el-select>
+          </div>
+          <div class="meta-tile">
+            <span class="hx-label">倒计时</span>
+            <span class="meta-value" :class="{ 'meta-value--hot': countdownActive }">
+              {{ countdownText }}
+            </span>
+          </div>
+          <div class="meta-tile">
+            <span class="hx-label">已接受次数</span>
+            <span class="meta-value">{{ state?.acceptedCount ?? 0 }} 次</span>
+          </div>
+          <div class="meta-tile meta-tile--wide">
+            <span class="hx-label">最近一次触发</span>
+            <span class="meta-value">{{ lastAcceptedText }}</span>
+          </div>
+        </div>
+
+        <div v-if="state?.lastError" class="warn-row">
+          {{ state.lastError }}
+        </div>
+
+        <!-- 折叠规则说明，消除大段文本占位 -->
+        <el-collapse v-model="openRules" class="rule-collapse">
+          <el-collapse-item title="触发规则与安全边界" name="rules">
+            <p class="tip-line">触发时机：</p>
+            <ul class="tip-list">
+              <li>匹配成功后的「接受对局」弹窗 —— 自动点击接受。</li>
+              <li>选人阶段锁定英雄后 —— 自动点击确认。</li>
+            </ul>
+            <p class="tip-line">倒计时保护：</p>
+            <ul class="tip-list">
+              <li>按「接受延时」倒计时后执行；期间切换英雄会重置倒计时，手动点接受则自动取消。</li>
+              <li>不替你选英雄，也不替你自动排位。</li>
+            </ul>
+          </el-collapse-item>
+        </el-collapse>
+
+        <!-- 底部快捷入口：直达实时开黑大厅 -->
+        <div class="lobby-shortcut">
+          <div class="lobby-shortcut-info">
+            <div class="lobby-shortcut-head">
+              <span class="hx-diamond hx-diamond--blue" />
+              <span class="hx-label">实时开黑大厅</span>
+            </div>
+            <span class="lobby-shortcut-desc">在线玩家 · 实时喊话 · 一键拉进自定义房间</span>
+          </div>
+          <el-button type="primary" size="small" @click="goLobby">进入大厅</el-button>
+        </div>
+      </el-card>
+
+      <!-- 右栏：同大区双排找搭子 -->
+      <RegionBuddyCard class="buddy-col" />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ACCEPT_DELAY_OPTIONS, DEFAULT_ACCEPT_DELAY_SECONDS } from '../../../shared/autoAccept';
 import { useAutoAccept } from '../composables/useAutoAccept';
 import RegionBuddyCard from '../components/RegionBuddyCard.vue';
 
 const router = useRouter();
+const openRules = ref<string[]>([]);
 
 function goLobby(): void {
   void router.push('/lobby');
@@ -146,7 +150,6 @@ function onToggle(value: string | number | boolean): void {
   void toggle(value === true);
 }
 
-/** 改「接受延时」。 */
 function onDelayChange(value: unknown): void {
   const seconds = typeof value === 'number' ? value : Number(value);
   void setDelay(seconds);
@@ -155,33 +158,64 @@ function onDelayChange(value: unknown): void {
 
 <style scoped>
 .tools-view {
+  min-height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-  max-width: 900px;
-  margin: 0 auto;
+  gap: 14px;
+  padding: 18px 20px 20px;
+  width: 100%;
 }
+
 .page-head {
   display: flex;
   align-items: baseline;
   gap: 10px;
+  flex-shrink: 0;
 }
+
 .page-title {
   font-size: 15px;
   color: var(--hx-gold);
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
+
 .page-hint {
   font-size: 12px;
   color: var(--hx-text-faint);
 }
+
+.tools-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(320px, 410px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.automation-card,
+.buddy-col {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.automation-card :deep(.el-card__body) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .card-header {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
+
 .status-dot {
   width: 7px;
   height: 7px;
@@ -194,68 +228,141 @@ function onDelayChange(value: unknown): void {
 }
 .status-dot.is-idle {
   background: var(--hx-gold);
-  opacity: 0.7;
+  opacity: 0.75;
 }
 .status-dot.is-off {
   background: var(--hx-text-faint);
 }
+
 .status-text {
   margin-left: auto;
   font-size: 12px;
   color: var(--hx-text-dim);
 }
+
+.help-badge {
+  width: 17px;
+  height: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--hx-line-strong);
+  color: var(--hx-gold);
+  font-family: monospace;
+  font-size: 11px;
+  cursor: help;
+  flex-shrink: 0;
+}
+
 .switch {
-  margin-left: 14px;
+  margin-left: 6px;
 }
-.meta-row {
+
+.auto-subtitle {
   display: flex;
-  gap: 28px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--hx-text-dim);
 }
-.meta-field {
+
+.auto-sub-hint {
+  font-size: 11px;
+  color: var(--hx-text-faint);
+}
+
+.meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.meta-tile {
+  padding: 10px 12px;
+  background: var(--hx-inset);
+  border: 1px solid var(--hx-line-soft);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
+  min-width: 0;
 }
+
+.meta-tile--wide {
+  grid-column: 1 / -1;
+}
+
 .meta-value {
   font-size: 13px;
   color: var(--hx-text);
   font-family: monospace;
 }
-/* 倒计时在走的时候得显眼 —— 这是用户等着改主意的窗口。 */
+
 .meta-value--hot {
-  color: var(--hx-gold);
+  color: var(--hx-gold-bright);
 }
+
 .delay-select {
-  width: 110px;
+  width: 100%;
 }
+
 .warn-row {
-  margin-bottom: 12px;
   padding: 8px 12px;
   border-left: 2px solid var(--hx-gold);
   background: var(--hx-tint-gold-soft);
   color: var(--hx-gold);
   font-size: 12px;
 }
-.tip-row {
-  padding-top: 10px;
+
+.rule-collapse {
   border-top: 1px solid var(--hx-line);
 }
+
 .tip-line {
-  margin: 8px 0 4px;
+  margin: 6px 0 4px;
   font-size: 12px;
   color: var(--hx-text-dim);
 }
+
 .tip-list {
   margin: 0;
   padding-left: 18px;
   font-size: 12px;
   color: var(--hx-text-faint);
-  line-height: 1.9;
+  line-height: 1.8;
 }
-/* 大厅入口那张卡的按钮也用它 —— 卡片头里靠 margin-left 顶到右边。 */
-.region-fetch {
-  margin-left: 14px;
+
+.lobby-shortcut {
+  margin-top: auto;
+  padding: 12px;
+  background: var(--hx-panel-2);
+  border: 1px solid var(--hx-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lobby-shortcut-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lobby-shortcut-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-shortcut-desc {
+  font-size: 11px;
+  color: var(--hx-text-faint);
+}
+
+@media (max-width: 860px) {
+  .tools-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

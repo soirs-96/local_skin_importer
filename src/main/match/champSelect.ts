@@ -77,6 +77,35 @@ export function parseChampSelectMembers(raw: unknown, staticData: StaticData): C
  *   - puuid 匹配:puuid 唯一,认不错;
  *   - summonerId 匹配:老客户端不填 localPlayerCellId 时用。
  */
+/**
+ * 判断我方当前英雄是否已锁定。
+ *
+ * 征召/排位模式下 `actions` 是二维数组,里面会有 `actorCellId === myCellId` 且 `type === 'pick'`
+ * 的条目,它的 `completed === true` 才算锁定(预选/亮英雄时为 false);
+ * 大乱斗等无选人动作的模式里 `actions` 为空,只要分配到 `myChampionId > 0` 即视为已锁定。
+ */
+function resolveMyChampionLocked(
+  rawActions: unknown,
+  myCellId: number,
+  myChampionId: number
+): boolean {
+  if (myChampionId <= 0) return false;
+  if (!Array.isArray(rawActions) || rawActions.length === 0) return true;
+
+  let sawPickAction = false;
+  for (const group of rawActions) {
+    if (!Array.isArray(group)) continue;
+    for (const action of group) {
+      if (!isRecord(action)) continue;
+      if (num(action.actorCellId) !== myCellId) continue;
+      if (str(action.type).toLowerCase() !== 'pick') continue;
+      sawPickAction = true;
+      if (action.completed === true) return true;
+    }
+  }
+  return !sawPickAction;
+}
+
 export function parseChampSelectSession(
   raw: unknown,
   staticData: StaticData,
@@ -104,14 +133,18 @@ export function parseChampSelectSession(
     .map((id) => num(id))
     .filter((id) => id > 0);
 
+  const myChampionId = myMember?.championId ?? 0;
+  const myCellId = myMember?.cellId ?? -1;
+
   return {
     myTeam,
     theirTeam,
     myRole: myMember?.assignedPosition ?? '',
-    myChampionId: myMember?.championId ?? 0,
+    myChampionId,
+    myChampionLocked: resolveMyChampionLocked(raw.actions, myCellId, myChampionId),
     mySkinId: myMember?.skinId ?? 0,
     mySelectedSkinId: myMember?.selectedSkinId ?? -1,
-    myCellId: myMember?.cellId ?? -1,
+    myCellId,
     bannedChampions: bannedChampionIds.map((id) => {
       const info = staticData.champions.get(id);
       return {

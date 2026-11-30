@@ -184,6 +184,12 @@ export interface MySkinRating {
   content: string | null;
 }
 
+/** 副窗口状态(置顶状态 + 当前激活标签页)。 */
+export interface SettlementWindowState {
+  pinned: boolean;
+  activeTab: 'ai-recommend' | 'skin-picker' | 'settlement';
+}
+
 /**
  * 渲染进程要的那份:本地事实 + 站内皮肤 + 现有评分 + 我打过的分。
  *

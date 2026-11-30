@@ -166,3 +166,68 @@ export function computeStats(
     collectableTotal: collectable.size
   };
 }
+
+/**
+ * 皮肤稀有度优先级(数值越大越优先展示在「高稀有度锐评墙」)。
+ *
+ * 兼容中英文稀有度命名:终极 > 圣堂/神话/至臻/海克斯 > 限定 > 传说 > 史诗 > 普通/未知。
+ */
+export function rarityPriority(rarity: string | null | undefined): number {
+  if (!rarity) return 0;
+  const r = rarity.trim().toLowerCase();
+  if (!r) return 0;
+  if (r.includes('终极') || r.includes('ultimate')) return 60;
+  if (
+    r.includes('圣堂') ||
+    r.includes('神话') ||
+    r.includes('至臻') ||
+    r.includes('海克斯') ||
+    r.includes('mythic') ||
+    r.includes('exalted') ||
+    r.includes('transcendent')
+  ) {
+    return 50;
+  }
+  if (r.includes('限定') || r.includes('limited') || r.includes('legacy')) return 40;
+  if (r.includes('传说') || r.includes('legendary') || r.includes('t2')) return 30;
+  if (r.includes('史诗') || r.includes('epic') || r.includes('t3')) return 20;
+  return 10;
+}
+
+/**
+ * 从全部图鉴皮肤中挑出「已拥有且稀有度最高」的若干款，用于同步页右侧锐评直达墙。
+ *
+ * 排序规则:
+ *  1. 稀有度等级降序(终极 / 神话 / 限定优先);
+ *  2. 同稀有度下优先展示有原画的皮肤;
+ *  3. 点券价降序;
+ *  4. 未写过锐评的稍微靠前(鼓励补齐锐评),最后按 id 稳定排序。
+ */
+export function pickHighlightSkins(
+  skins: CatalogSkin[],
+  ownedIds: Set<number>,
+  ratedIds: Set<number> = new Set(),
+  limit = 12
+): CatalogSkin[] {
+  if (limit <= 0 || ownedIds.size === 0) return [];
+  const owned = skins.filter((s) => !isDefaultSkin(s) && isOwned(s, ownedIds));
+  return owned
+    .sort((a, b) => {
+      const rarityDiff = rarityPriority(b.rarity) - rarityPriority(a.rarity);
+      if (rarityDiff !== 0) return rarityDiff;
+
+      const aHasArt = Boolean(a.splashUrl || a.iconUrl);
+      const bHasArt = Boolean(b.splashUrl || b.iconUrl);
+      if (aHasArt !== bHasArt) return aHasArt ? -1 : 1;
+
+      const priceDiff = (b.priceRp ?? 0) - (a.priceRp ?? 0);
+      if (priceDiff !== 0) return priceDiff;
+
+      const aRated = ratedIds.has(a.id);
+      const bRated = ratedIds.has(b.id);
+      if (aRated !== bRated) return aRated ? 1 : -1;
+
+      return a.id - b.id;
+    })
+    .slice(0, limit);
+}

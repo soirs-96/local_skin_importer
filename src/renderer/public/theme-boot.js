@@ -12,12 +12,8 @@
   } catch (e) {
     saved = null;
   }
-  var mode =
-    saved === 'light' || saved === 'dark'
-      ? saved
-      : window.matchMedia('(prefers-color-scheme: dark)').matches
-        ? 'dark'
-        : 'light';
+  // 未手动切换过主题时默认启用海克斯深海黑金暗色主题,与微信小程序保持一致
+  var mode = saved === 'light' || saved === 'dark' ? saved : 'dark';
   var root = document.documentElement;
   root.classList.toggle('dark', mode === 'dark');
   root.classList.toggle('light', mode === 'light');

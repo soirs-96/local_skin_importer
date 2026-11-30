@@ -28,6 +28,7 @@ function session(overrides: Partial<ChampSelectSession> = {}): ChampSelectSessio
     theirTeam: [],
     myRole: 'MIDDLE',
     myChampionId: 523,
+    myChampionLocked: true,
     mySkinId: 0,
     mySelectedSkinId: -1,
     myCellId: 1,

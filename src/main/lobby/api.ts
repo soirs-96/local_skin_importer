@@ -14,8 +14,8 @@ import {
   type LobbySnapshot,
   type LobbyStats
 } from '../../shared/lobby';
+import { BACKEND_BASE_URL } from '../config';
 
-const BACKEND_BASE_URL = 'http://101.34.210.254';
 const LOBBY_TIMEOUT_MS = 15_000;
 
 interface BackendEnvelope<T> {

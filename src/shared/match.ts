@@ -80,6 +80,8 @@ export interface ChampSelectSession {
   /** 我方这一行被分配到的位置;空串 = 还没选位置 */
   myRole: string;
   myChampionId: number;
+  /** 我方当前英雄是否已锁定(选人动作已完成,或无 actions 的模式如大乱斗里已分配英雄)。 */
+  myChampionLocked: boolean;
   /**
    * 我这一局用的游戏内皮肤 id;0 = 客户端没给。
    *

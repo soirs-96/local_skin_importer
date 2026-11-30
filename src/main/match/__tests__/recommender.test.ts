@@ -50,6 +50,7 @@ const session: ChampSelectSession = {
   theirTeam: [],
   myRole: 'JUNGLE',
   myChampionId: 64,
+  myChampionLocked: true,
   mySkinId: 0,
   mySelectedSkinId: -1,
   myCellId: 4,

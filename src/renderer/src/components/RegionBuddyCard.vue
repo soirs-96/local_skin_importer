@@ -3,7 +3,7 @@
     <template #header>
       <div class="card-header">
         <span class="hx-diamond hx-diamond--blue" />
-        <span class="hx-label">找搭子 · 同大区</span>
+        <span class="hx-label">同大区双排找搭子</span>
         <span class="status-text">{{ regionText || '同一个大区才组得到双排' }}</span>
         <el-button
           class="region-fetch"
@@ -304,6 +304,17 @@ function initialOf(user: RegionUser): string {
 </script>
 
 <style scoped>
+.tool-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.tool-card :deep(.el-card__body) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .card-header {
   display: flex;
   align-items: center;
@@ -334,7 +345,8 @@ function initialOf(user: RegionUser): string {
   font-weight: 600;
 }
 .tip-collapse {
-  margin-top: 12px;
+  margin-top: auto;
+  padding-top: 10px;
   border-top: 1px solid var(--hx-line);
 }
 .tip-line {
@@ -403,8 +415,13 @@ function initialOf(user: RegionUser): string {
   letter-spacing: 0.08em;
 }
 .region-list {
+  flex: 1;
+  min-height: 120px;
+  max-height: 460px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
+  padding-right: 4px;
 }
 .region-row {
   display: flex;
