@@ -1,15 +1,39 @@
 <template>
   <div class="ai-panel">
-    <!-- 顶部操作栏：当前位置 + 选人进度 + 生成按钮 -->
+    <!-- 顶部状态栏：VIP 身份 / 配额徽标 + 生成/刷新按钮 -->
     <div class="top-bar">
-      <div class="top-info">
-        <span class="role-badge" :class="{ 'is-ready': Boolean(myRoleLabel) }">
-          {{ myRoleLabel || '位置未定' }}
-        </span>
-        <span class="progress-text">{{ pickProgressText }}</span>
+      <div class="top-main">
+        <div class="status-line">
+          <span
+            class="vip-badge"
+            :class="vipBadgeClass"
+            :title="vipBadgeTooltip"
+          >
+            <span class="vip-dot" />
+            <span>{{ vipBadgeText }}</span>
+          </span>
+          <span v-if="state?.cacheHit" class="cache-tag" title="命中 1 小时同阵容缓存，不消耗今日次数">
+            秒回
+          </span>
+          <span
+            v-else-if="state?.source === 'custom_key'"
+            class="custom-tag"
+            title="当前结果由开发者面板中的自定义 Key 兜底生成"
+          >
+            自定义 Key
+          </span>
+        </div>
+
+        <div class="meta-line">
+          <span class="role-badge" :class="{ 'is-ready': Boolean(myRoleLabel) }">
+            {{ myRoleLabel || '位置未定' }}
+          </span>
+          <span class="progress-text">{{ pickProgressText }}</span>
+          <span v-if="generatedAtText" class="gen-time">{{ generatedAtText }}</span>
+        </div>
       </div>
+
       <div class="top-actions">
-        <span v-if="generatedAtText" class="gen-time">{{ generatedAtText }}</span>
         <el-button
           size="small"
           type="primary"
@@ -23,20 +47,84 @@
       </div>
     </div>
 
-    <!-- 未配置 Key 引导卡 -->
-    <div v-if="llmLoaded && !llmConfigured" class="key-guide">
-      <p class="key-guide-text">
-        尚未配置 DeepSeek API Key，配置后可在选人阶段一键生成英雄、天赋与 6 神装速查。
+    <!-- 未登录提示（无本地自定义 Key 时） -->
+    <div v-if="statusLoaded && !aiStatus && !llmConfigured" class="notice-card">
+      <p class="notice-text">
+        {{
+          statusError
+            ? statusError
+            : '请先在主窗口使用小程序同步码登录，即可零配置免费体验官方 AI 阵容推荐。'
+        }}
       </p>
-      <button type="button" class="jump-config-btn" @click="onOpenMainConfig">
-        前往主窗口配置 AI Key ›
-      </button>
+      <button type="button" class="notice-btn" @click="refreshStatus">重新检测登录状态</button>
+    </div>
+
+    <!-- 后端熔断暂停提示 -->
+    <div v-else-if="aiStatus && !aiStatus.enabled && !llmConfigured" class="warn-bar">
+      官方 AI 阵容推荐服务暂时维护中，请稍后再试。
+    </div>
+
+    <!-- 未解锁 VIP 且当日免费尝鲜次数用尽时的海克斯鎏金激励卡片 -->
+    <section v-if="showVipUnlockCard" class="vip-unlock-card">
+      <div class="vip-unlock-head">
+        <span class="hx-diamond" />
+        <div class="vip-unlock-titles">
+          <h4 class="vip-unlock-title">解锁无限次 VIP AI 阵容推荐</h4>
+          <p class="vip-unlock-sub">
+            今日免费尝鲜次数已用完，满足以下{{ requireModeText }}即可自动解锁至臻 VIP：
+          </p>
+        </div>
+      </div>
+
+      <div class="unlock-tracks">
+        <!-- 进度条 1：海克斯段位 -->
+        <div class="track-item">
+          <div class="track-head">
+            <span class="track-label">
+              海克斯段位：<strong>{{ currentTierText }}</strong>（达最高段位「王者·至臻大宗师」自动解锁）
+            </span>
+            <span class="track-metric" :class="{ 'is-done': isMaxTier }">
+              {{ isMaxTier ? '已达标 ✓' : `${currentExp} / ${targetExp} EXP` }}
+            </span>
+          </div>
+          <div class="track-bar">
+            <div class="track-fill track-fill--gold" :style="{ width: `${tierPercent}%` }" />
+          </div>
+        </div>
+
+        <!-- 进度条 2：精选四维长评 -->
+        <div class="track-item">
+          <div class="track-head">
+            <span class="track-label">
+              精选长评进度：<strong>{{ currentReviewCount }} / {{ targetReviewCount }} 条</strong>（在桌面端写满
+              {{ targetReviewCount }} 条 ≥20 字锐评永久解锁）
+            </span>
+            <span class="track-metric" :class="{ 'is-done': isReviewMet }">
+              {{ isReviewMet ? '已达标 ✓' : `${reviewPercent}%` }}
+            </span>
+          </div>
+          <div class="track-bar">
+            <div class="track-fill track-fill--blue" :style="{ width: `${reviewPercent}%` }" />
+          </div>
+        </div>
+      </div>
+
+      <div class="vip-unlock-foot">
+        <button type="button" class="review-cta-btn" @click="onGoWriteReview">
+          去写皮肤锐评 (+50 EXP) ›
+        </button>
+      </div>
+    </section>
+
+    <!-- VIP 今日配额已用完提示 -->
+    <div v-else-if="isVipQuotaExhausted && !llmConfigured" class="warn-bar">
+      今日至臻 VIP 推荐次数已用完（{{ aiStatus?.usedToday }}/{{ aiStatus?.dailyLimit }}），明日 0 点自动刷新。
     </div>
 
     <div v-if="state?.usedFallback" class="warn-bar">
       当前展示为降级内容（AI 响应未完整匹配模板）
     </div>
-    <div v-if="state?.error" class="err-bar">{{ state.error }}</div>
+    <div v-if="visibleError" class="err-bar">{{ visibleError }}</div>
 
     <!-- 推荐内容区 -->
     <template v-if="parsed">
@@ -155,8 +243,8 @@
       </template>
     </template>
 
-    <!-- 空状态引导 -->
-    <div v-else-if="!busy" class="state-box">
+    <!-- 空状态引导（未展示 VIP 激励卡时） -->
+    <div v-else-if="!busy && !showVipUnlockCard" class="state-box">
       <span class="hx-diamond hx-diamond--blue" />
       <p class="state-title">
         {{ champSelect ? '选人阶段已就绪' : '等待进入英雄选择' }}
@@ -165,9 +253,9 @@
         {{
           champSelect
             ? myRoleLabel
-              ? '点击右上角「生成推荐」，AI 将按当前双方阵容给出主推/备选英雄、核心天赋与 6 件出装。'
+              ? '点击右上角「生成推荐」，官方 AI 网关将按当前双方阵容零配置给出主推/备选英雄、核心天赋与 6 件出装。'
               : '等待客户端分配位置后即可生成针对性推荐。'
-            : '进入选人阶段未锁定英雄时，浮窗会自动切到这里为你提供阵容建议。'
+            : '进入选人阶段未锁定英雄时，浮窗会自动切到这里为你提供官方阵容建议。'
         }}
       </p>
     </div>
@@ -177,7 +265,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import type { ChampSelectSession, LlmStatus, RecommendationState } from '../../../../shared/match';
+import type {
+  AiStatus,
+  ChampSelectSession,
+  LlmStatus,
+  RecommendationState
+} from '../../../../shared/match';
 import {
   buildChampionIndex,
   buildItemIndex,
@@ -203,6 +296,13 @@ const ROLE_LABELS: Record<string, string> = {
   SUPPORT: '辅助'
 };
 
+const VIP_SOURCE_LABELS: Record<string, string> = {
+  MANUAL: '管理员授予特权',
+  TIER_CHALLENGER: '海克斯最高段位「王者·至臻大宗师」达标',
+  REVIEW_50: '精选四维长评达标解锁',
+  NONE: '普通免费体验用户'
+};
+
 interface ChampionEntry {
   text: string;
   note: string;
@@ -217,14 +317,94 @@ interface BuildEntry {
 
 const state = ref<RecommendationState | null>(null);
 const busy = ref<boolean>(false);
+const aiStatus = ref<AiStatus | null>(null);
+const statusLoaded = ref<boolean>(false);
+const statusError = ref<string | null>(null);
 const llmStatus = ref<LlmStatus | null>(null);
-const llmLoaded = ref<boolean>(false);
 const championIndex = ref<ChampionIndex>(new Map());
 const itemIndex = ref<ItemIndex>(new Map());
 const strategyExpanded = ref<boolean>(false);
 const { isBroken, markBroken } = useBrokenIcons();
 
 const llmConfigured = computed<boolean>(() => llmStatus.value?.configured === true);
+
+const effectiveStatus = computed<AiStatus | null>(
+  () => aiStatus.value ?? state.value?.aiStatus ?? null
+);
+
+const isNonVipExhausted = computed<boolean>(() => {
+  const s = effectiveStatus.value;
+  return Boolean(s && !s.isVip && s.remainingToday <= 0);
+});
+
+const isVipQuotaExhausted = computed<boolean>(() => {
+  const s = effectiveStatus.value;
+  return Boolean(s && s.isVip && s.remainingToday <= 0);
+});
+
+const showVipUnlockCard = computed<boolean>(() => {
+  if (llmConfigured.value) return false;
+  return isNonVipExhausted.value || state.value?.errorCode === 'NOT_VIP';
+});
+
+const vipBadgeText = computed<string>(() => {
+  const s = effectiveStatus.value;
+  if (s) {
+    if (s.isVip) {
+      return `至臻 VIP · 今日剩余 ${s.remainingToday}/${s.dailyLimit} 次`;
+    }
+    return `每日免费体验 · 剩余 ${s.remainingToday}/${s.dailyLimit} 次`;
+  }
+  if (llmConfigured.value) {
+    return '自定义 Key 兜底模式';
+  }
+  return statusLoaded.value ? '未登录 · 请先同步登录' : '正在读取 AI 权限…';
+});
+
+const vipBadgeClass = computed<string>(() => {
+  const s = effectiveStatus.value;
+  if (s?.isVip) return 'is-vip';
+  if (s && s.remainingToday > 0) return 'is-free';
+  if (s && s.remainingToday <= 0) return 'is-exhausted';
+  if (llmConfigured.value) return 'is-free';
+  return 'is-muted';
+});
+
+const vipBadgeTooltip = computed<string>(() => {
+  const s = effectiveStatus.value;
+  if (!s) return '登录后直连官方 AI 阵容推荐代理网关';
+  return VIP_SOURCE_LABELS[s.vipSource] ?? '官方 AI 阵容推荐网关';
+});
+
+const progress = computed(() => effectiveStatus.value?.progress ?? null);
+const currentTierText = computed<string>(() => progress.value?.currentTier || '黑铁 · 见习学徒');
+const isMaxTier = computed<boolean>(() => Boolean(progress.value?.isMaxTier));
+const currentExp = computed<number>(() => Math.max(0, progress.value?.currentExp ?? 0));
+const targetExp = computed<number>(() => Math.max(1, progress.value?.targetExp ?? 15000));
+const tierPercent = computed<number>(() =>
+  isMaxTier.value ? 100 : Math.min(100, Math.round((currentExp.value / targetExp.value) * 100))
+);
+
+const currentReviewCount = computed<number>(() =>
+  Math.max(0, progress.value?.currentReviewCount ?? 0)
+);
+const targetReviewCount = computed<number>(() =>
+  Math.max(1, progress.value?.targetReviewCount ?? 50)
+);
+const isReviewMet = computed<boolean>(() => currentReviewCount.value >= targetReviewCount.value);
+const reviewPercent = computed<number>(() =>
+  Math.min(100, Math.round((currentReviewCount.value / targetReviewCount.value) * 100))
+);
+const requireModeText = computed<string>(() =>
+  progress.value?.requireMode === 'ALL' ? '全部两条条件' : '任一条件'
+);
+
+const visibleError = computed<string | null>(() => {
+  if (!state.value?.error) return null;
+  // NOT_VIP 已经由鎏金激励卡片完整承接，避免重复叠加刺眼红框
+  if (state.value.errorCode === 'NOT_VIP' && showVipUnlockCard.value) return null;
+  return state.value.error;
+});
 
 const myRoleLabel = computed<string>(() => {
   const role = props.champSelect?.myRole?.toUpperCase() ?? '';
@@ -241,9 +421,14 @@ const pickProgressText = computed<string>(() => {
   return `我方 ${myPicked}/${myTotal} · 敌方 ${enemyPicked}/${enemyTotal}`;
 });
 
-const canGenerate = computed<boolean>(
-  () => Boolean(props.champSelect?.myRole) && llmConfigured.value && !busy.value
-);
+const canGenerate = computed<boolean>(() => {
+  if (busy.value || !props.champSelect?.myRole) return false;
+  if (llmConfigured.value) return true;
+  const s = effectiveStatus.value;
+  if (!s) return false;
+  if (!s.enabled) return false;
+  return s.remainingToday > 0;
+});
 
 const generatedAtText = computed<string>(() => {
   if (!state.value?.generatedAt) return '';
@@ -336,23 +521,41 @@ const extraSections = computed<RecommendationSection[]>(() => {
   return parsed.value.sections.filter((s) => !KNOWN_KEYS.some((k) => s.title.includes(k)));
 });
 
-async function refreshLlmStatus(): Promise<void> {
-  try {
-    llmStatus.value = await window.api.getLlmStatus();
-  } catch {
-    llmStatus.value = null;
-  } finally {
-    llmLoaded.value = true;
-  }
+async function refreshStatus(): Promise<void> {
+  statusError.value = null;
+  await Promise.all([
+    window.api
+      .getAiStatus()
+      .then((res) => {
+        aiStatus.value = res;
+      })
+      .catch((e: unknown) => {
+        aiStatus.value = null;
+        statusError.value = (e as { message?: string })?.message ?? '获取 AI 权限状态失败';
+      }),
+    window.api
+      .getLlmStatus()
+      .then((res) => {
+        llmStatus.value = res;
+      })
+      .catch(() => {
+        llmStatus.value = null;
+      })
+  ]);
+  statusLoaded.value = true;
 }
 
 async function onRecommend(): Promise<void> {
   busy.value = true;
   strategyExpanded.value = false;
   try {
-    state.value = await window.api.requestRecommendation();
-    if (state.value.error) {
-      ElMessage.error(state.value.error);
+    const res = await window.api.requestRecommendation();
+    state.value = res;
+    if (res.aiStatus) {
+      aiStatus.value = res.aiStatus;
+    }
+    if (res.error && res.errorCode !== 'NOT_VIP') {
+      ElMessage.error(res.error);
     }
   } catch (e: unknown) {
     const msg = (e as { message?: string }).message ?? '生成失败';
@@ -369,22 +572,25 @@ async function onRecommend(): Promise<void> {
   }
 }
 
-function onOpenMainConfig(): void {
-  void window.api.openLlmConfig();
+function onGoWriteReview(): void {
+  void window.api.openMainSkinReview();
 }
 
 function onWindowFocus(): void {
-  void refreshLlmStatus();
+  void refreshStatus();
 }
 
 onMounted(async () => {
   window.addEventListener('focus', onWindowFocus);
   await Promise.all([
-    refreshLlmStatus(),
+    refreshStatus(),
     window.api
       .getRecommendation()
       .then((res) => {
         state.value = res;
+        if (res?.aiStatus && !aiStatus.value) {
+          aiStatus.value = res.aiStatus;
+        }
       })
       .catch(() => {
         state.value = null;
@@ -425,16 +631,84 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
+  gap: 10px;
+  padding: 8px 10px;
   background: var(--hx-panel-2);
   border: 1px solid var(--hx-line);
 }
 
-.top-info {
+.top-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.status-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-inset);
+  color: var(--hx-text-dim);
+}
+
+.vip-badge.is-vip {
+  color: var(--hx-gold-bright);
+  border-color: var(--hx-gold);
+  background: linear-gradient(90deg, var(--hx-tint-gold-mid), var(--hx-tint-gold-faint));
+}
+
+.vip-badge.is-free {
+  color: var(--hx-blue-bright);
+  border-color: var(--hx-tint-blue-mid);
+  background: var(--hx-tint-blue-faint);
+}
+
+.vip-badge.is-exhausted {
+  color: var(--hx-gold);
+  border-color: var(--hx-line-strong);
+  background: var(--hx-tint-gold-soft);
+}
+
+.vip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.cache-tag,
+.custom-tag {
+  padding: 1px 6px;
+  font-size: 10px;
+  border: 1px solid var(--hx-tint-blue-mid);
+  color: var(--hx-blue-bright);
+  background: var(--hx-tint-blue-faint);
+}
+
+.custom-tag {
+  border-color: var(--hx-line-strong);
+  color: var(--hx-gold);
+  background: var(--hx-tint-gold-faint);
+}
+
+.meta-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -480,36 +754,159 @@ onBeforeUnmount(() => {
   --el-button-hover-border-color: var(--hx-blue-bright);
 }
 
-.key-guide {
+.notice-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--hx-line-strong);
-  background: var(--hx-tint-gold-faint);
+  background: var(--hx-panel-2);
 }
 
-.key-guide-text {
+.notice-text {
   margin: 0;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
+  color: var(--hx-text-regular);
+}
+
+.notice-btn {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: 1px solid var(--hx-line-strong);
+  background: var(--hx-inset);
+  color: var(--hx-gold);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+/* 海克斯鎏金 VIP 解锁激励卡片 */
+.vip-unlock-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px 13px;
+  border: 1px solid var(--hx-gold);
+  background: linear-gradient(155deg, var(--hx-tint-gold-mid) 0%, var(--hx-panel-2) 55%);
+  box-shadow: inset 0 0 0 1px var(--hx-tint-gold-faint);
+}
+
+.vip-unlock-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.vip-unlock-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vip-unlock-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--hx-gold-bright);
+}
+
+.vip-unlock-sub {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--hx-text-dim);
+}
+
+.unlock-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.track-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 9px;
+  background: var(--hx-inset);
+  border: 1px solid var(--hx-line);
+}
+
+.track-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.track-label {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--hx-text-regular);
+}
+
+.track-label strong {
+  color: var(--hx-gold-bright);
+  font-weight: 600;
+}
+
+.track-metric {
+  flex-shrink: 0;
+  font-family: monospace;
+  font-size: 11px;
   color: var(--hx-gold);
 }
 
-.jump-config-btn {
-  align-self: flex-start;
-  padding: 4px 10px;
-  border: 1px solid var(--hx-gold);
-  background: var(--hx-panel-2);
-  color: var(--hx-gold-bright);
-  font-family: inherit;
-  font-size: 11px;
-  letter-spacing: 0.05em;
-  cursor: pointer;
-  transition: background 0.12s;
+.track-metric.is-done {
+  color: var(--hx-blue-bright);
+  font-weight: 600;
 }
 
-.jump-config-btn:hover {
+.track-bar {
+  height: 6px;
+  width: 100%;
+  background: var(--hx-panel-3);
+  border: 1px solid var(--hx-line);
+  overflow: hidden;
+}
+
+.track-fill {
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.track-fill--gold {
+  background: linear-gradient(90deg, var(--hx-gold-deep), var(--hx-gold-bright));
+}
+
+.track-fill--blue {
+  background: linear-gradient(90deg, var(--hx-blue), var(--hx-blue-bright));
+}
+
+.vip-unlock-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.review-cta-btn {
+  padding: 6px 13px;
+  border: 1px solid var(--hx-gold);
+  background: linear-gradient(180deg, var(--hx-tint-gold-mid), var(--hx-panel-2));
+  color: var(--hx-gold-bright);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition:
+    background 0.14s,
+    border-color 0.14s;
+}
+
+.review-cta-btn:hover {
+  border-color: var(--hx-gold-bright);
   background: var(--hx-tint-gold-mid);
 }
 

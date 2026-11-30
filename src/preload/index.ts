@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { MATCH_STATE_CHANNEL } from '../shared/match';
 import type {
+  AiStatus,
   LlmStatus,
   MatchSnapshot,
   OpponentsSnapshot,
@@ -61,6 +62,11 @@ export type {
 } from '../shared/matchProfile';
 
 export type {
+  AiRecommendErrorCode,
+  AiRequireMode,
+  AiStatus,
+  AiStatusProgress,
+  AiVipSource,
   ChampSelectMember,
   ChampSelectSession,
   ChampionRef,
@@ -78,6 +84,7 @@ export type {
   RankedEntry,
   RecentMatch,
   RecentMatchesSummary,
+  RecommendationSource,
   RecommendationState,
   TopChampion
 } from '../shared/match';
@@ -333,6 +340,8 @@ const api = {
     invoke('match:fetch-player-games', { puuid, startIndex, count }),
   /** 最近一局的两队人(gameflow) */
   getOpponents: (): Promise<OpponentsSnapshot> => invoke('match:get-opponents'),
+  /** 查询当前登录用户的 AI VIP 权限、今日配额与解锁进度 */
+  getAiStatus: (): Promise<AiStatus | null> => invoke('match:get-ai-status'),
   /** 主进程里存着的上一份推荐(切页回来还能看到) */
   getRecommendation: (): Promise<RecommendationState> => invoke('match:get-recommendation'),
   /** 英雄名 → 编号 的对照表 —— 界面靠它把 AI 给的英雄名配上头像 */

@@ -19,6 +19,7 @@ import { readSyncState, writeSyncState } from './syncState';
 import { matchPoller } from './match/poller';
 import { getTopChampions } from './match/mastery';
 import {
+  getAiStatus,
   getRecommendationState,
   requestRecommendation
 } from './match/recommendationService';
@@ -650,6 +651,14 @@ export function registerIpcHandlers(): void {
 
   /** 装备名 → 编号 的对照表,供副窗口 AI 推荐渲染装备图标流。 */
   ipcMain.handle('match:get-item-index', () => matchPoller.getItemIndex());
+
+  ipcMain.handle('match:get-ai-status', async () => {
+    try {
+      return await getAiStatus();
+    } catch (e) {
+      throw normalizeSyncError(e);
+    }
+  });
 
   ipcMain.handle('match:get-recommendation', () => getRecommendationState());
 

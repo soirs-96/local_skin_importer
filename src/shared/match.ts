@@ -490,6 +490,60 @@ export interface MatchSnapshot {
   updatedAt: number;
 }
 
+export type AiVipSource = 'MANUAL' | 'TIER_CHALLENGER' | 'REVIEW_50' | 'NONE';
+
+export type AiRequireMode = 'ANY' | 'ALL';
+
+export interface AiStatusProgress {
+  /** 当前段位全名,如「王者 · 至臻大宗师」 */
+  currentTier: string;
+  /** 当前段位码(如 CHALLENGER);可选兼容 */
+  tierCode?: string;
+  /** 是否已达最高段位 */
+  isMaxTier: boolean;
+  /** 当前鉴赏经验 */
+  currentExp: number;
+  /** 最高段位目标经验 */
+  targetExp: number;
+  /** 当前有效四维长评数量 */
+  currentReviewCount: number;
+  /** 目标有效长评数量(默认 50) */
+  targetReviewCount: number;
+  /** VIP 自动达标模式: ANY / ALL */
+  requireMode: AiRequireMode | string;
+}
+
+export interface AiStatus {
+  /** 后端 AI 服务总开关 */
+  enabled: boolean;
+  /** 当前是否为 VIP */
+  isVip: boolean;
+  /** VIP 资格来源 */
+  vipSource: AiVipSource;
+  /** 今日总配额 */
+  dailyLimit: number;
+  /** 今日已用次数 */
+  usedToday: number;
+  /** 今日剩余次数 */
+  remainingToday: number;
+  /** 手动 VIP 到期时间(ISO 字符串或 null) */
+  vipExpireAt?: string | null;
+  /** 段位与精选长评解锁进度 */
+  progress: AiStatusProgress;
+}
+
+export type AiRecommendErrorCode =
+  | 'NOT_VIP'
+  | 'QUOTA_EXCEEDED'
+  | 'SERVICE_DISABLED'
+  | 'INVALID_TIMESTAMP'
+  | 'UNAUTHORIZED'
+  | 'KEY_NOT_CONFIGURED'
+  | 'KEY_ERROR'
+  | 'UPSTREAM_ERROR';
+
+export type RecommendationSource = 'gateway' | 'custom_key';
+
 export interface RecommendationState {
   markdown: string | null;
   usedFallback: boolean;
@@ -497,6 +551,14 @@ export interface RecommendationState {
   inflight: boolean;
   /** epoch ms */
   generatedAt: number | null;
+  /** 后端结构化拦截/错误码(如 NOT_VIP / QUOTA_EXCEEDED / SERVICE_DISABLED) */
+  errorCode?: AiRecommendErrorCode | string | null;
+  /** 是否命中服务端 1 小时同阵容缓存 */
+  cacheHit?: boolean;
+  /** 实际生成来源: 官方代理网关 或 本地自定义 Key 兜底 */
+  source?: RecommendationSource;
+  /** 本次调用同步带回的最新 AI 权限与解锁进度 */
+  aiStatus?: AiStatus | null;
 }
 
 export interface LlmStatus {

@@ -5,10 +5,7 @@
       :loading="refreshing"
       :ranked="snapshot?.ranked ?? []"
       :ranked-source="snapshot?.rankedSource ?? null"
-      show-ai-config
-      :llm-configured="llmConfigured"
       @refresh="onRefresh"
-      @open-llm-config="llmDialogOpen = true"
     />
 
     <ChampSelectCard v-if="champSelect" :session="champSelect" />
@@ -28,41 +25,22 @@
       :entries="snapshot?.mastery ?? []"
       :recent="snapshot?.recent ?? null"
     />
-
-    <el-dialog
-      v-model="llmDialogOpen"
-      title="AI 副窗口配置 · DeepSeek API Key"
-      width="500px"
-      align-center
-      destroy-on-close
-    >
-      <LlmSettingsCard embedded @updated="onLlmUpdated" />
-    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
 import MatchStatusCard from '../components/match/MatchStatusCard.vue';
 import ChampSelectCard from '../components/match/ChampSelectCard.vue';
 import MasteryCard from '../components/match/MasteryCard.vue';
 import OpponentsCard from '../components/match/OpponentsCard.vue';
-import LlmSettingsCard from '../components/match/LlmSettingsCard.vue';
-import type { LlmStatus, MatchSnapshot, OpponentsSnapshot } from '../../../shared/match';
-
-const route = useRoute();
-const router = useRouter();
+import type { MatchSnapshot, OpponentsSnapshot } from '../../../shared/match';
 
 const snapshot = shallowRef<MatchSnapshot | null>(null);
 const refreshing = ref<boolean>(false);
 
 const opponents = shallowRef<OpponentsSnapshot | null>(null);
 const opponentsLoading = ref<boolean>(false);
-
-const llmDialogOpen = ref<boolean>(false);
-const llmStatus = ref<LlmStatus | null>(null);
-const llmConfigured = computed<boolean>(() => llmStatus.value?.configured === true);
 
 let unsubscribe: (() => void) | null = null;
 let enemyRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -73,21 +51,6 @@ function clearEnemyRetry(): void {
   if (enemyRetryTimer !== null) {
     clearTimeout(enemyRetryTimer);
     enemyRetryTimer = null;
-  }
-}
-
-function onLlmUpdated(next: LlmStatus): void {
-  llmStatus.value = next;
-  if (next.configured) {
-    llmDialogOpen.value = false;
-  }
-}
-
-async function loadLlmStatus(): Promise<void> {
-  try {
-    llmStatus.value = await window.api.getLlmStatus();
-  } catch {
-    llmStatus.value = null;
   }
 }
 
@@ -125,20 +88,7 @@ async function loadOpponents(allowRetry = false): Promise<void> {
   }
 }
 
-/** 响应副窗口点击「前往主窗口配置 AI Key ›」带过来的路由查询参数。 */
-watch(
-  () => route.query.openLlmConfig,
-  (val) => {
-    if (!val) return;
-    llmDialogOpen.value = true;
-    const { openLlmConfig: _ignored, ...rest } = route.query;
-    void router.replace({ path: '/match', query: rest });
-  },
-  { immediate: true }
-);
-
 onMounted(async () => {
-  await loadLlmStatus();
   try {
     snapshot.value = await window.api.getMatchState();
   } catch (e: unknown) {

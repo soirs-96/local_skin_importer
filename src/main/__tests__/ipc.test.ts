@@ -68,6 +68,7 @@ const mocks = vi.hoisted(() => {
     fetchSkinRatingStats: vi.fn(),
     buildSettlementView: vi.fn(),
     fetchCatalogSkinBySkinId: vi.fn(),
+    getAiStatus: vi.fn(),
     getRecommendationState: vi.fn(),
     requestRecommendation: vi.fn(),
     getLlmStatus: vi.fn(),
@@ -216,6 +217,7 @@ vi.mock('../match/poller', () => ({
 }));
 
 vi.mock('../match/recommendationService', () => ({
+  getAiStatus: mocks.getAiStatus,
   getRecommendationState: mocks.getRecommendationState,
   requestRecommendation: mocks.requestRecommendation
 }));
@@ -340,6 +342,7 @@ type ExposedApi = {
   getSkinPickerPrefs: () => unknown;
   setSkinPickerPrefs: (prefs: { autoEquipBest?: boolean }) => unknown;
   getItemIndex: () => unknown;
+  getAiStatus: () => unknown;
   openLlmConfig: () => unknown;
   openMainLobby: () => unknown;
   openMainSkinReview: () => unknown;
@@ -438,6 +441,7 @@ describe('IPC wiring', () => {
     mocks.fetchCatalogSkinBySkinId.mockReset();
     mocks.matchPollerSubscribeSettlement.mockReturnValue(() => undefined);
     mocks.matchPollerGetSettlement.mockReturnValue(null);
+    mocks.getAiStatus.mockReset();
     mocks.getRecommendationState.mockReset();
     mocks.requestRecommendation.mockReset();
     mocks.getLlmStatus.mockReset();
@@ -509,6 +513,7 @@ describe('IPC wiring', () => {
     api.getSkinPickerPrefs();
     api.setSkinPickerPrefs({ autoEquipBest: true });
     api.getItemIndex();
+    api.getAiStatus();
     api.openLlmConfig();
     api.openMainLobby();
     api.openMainSkinReview();
@@ -549,13 +554,14 @@ describe('IPC wiring', () => {
       ['skin-picker:get-prefs'],
       ['skin-picker:set-prefs', { autoEquipBest: true }],
       ['match:get-item-index'],
+      ['match:get-ai-status'],
       ['llm:open-config'],
       ['lobby:open-main'],
       ['sync:open-skin-review']
     ]);
   });
 
-  it('registers all 56 ipc channels on call to registerIpcHandlers', () => {
+  it('registers all 57 ipc channels on call to registerIpcHandlers', () => {
     expect(mocks.ipcMainHandle.mock.calls.map(([channel]) => channel)).toEqual([
       'lcu:check-status',
       'lcu:fetch-skins',
@@ -580,6 +586,7 @@ describe('IPC wiring', () => {
       'match:get-opponents',
       'match:get-champion-index',
       'match:get-item-index',
+      'match:get-ai-status',
       'match:get-recommendation',
       'match:recommend',
       'match:get-settlement',
@@ -1555,6 +1562,30 @@ describe('IPC wiring', () => {
 
     expect(await invoke('match:refresh')).toEqual(snapshot);
     expect(mocks.matchPollerStart).toHaveBeenCalledOnce();
+  });
+
+  it('match:get-ai-status returns the AI VIP and quota status from the service', async () => {
+    const status = {
+      enabled: true,
+      isVip: true,
+      vipSource: 'TIER_CHALLENGER',
+      dailyLimit: 20,
+      usedToday: 1,
+      remainingToday: 19,
+      progress: {
+        currentTier: '王者 · 至臻大宗师',
+        isMaxTier: true,
+        currentExp: 18000,
+        targetExp: 15000,
+        currentReviewCount: 12,
+        targetReviewCount: 50,
+        requireMode: 'ANY'
+      }
+    };
+    mocks.getAiStatus.mockResolvedValue(status);
+
+    expect(await invoke('match:get-ai-status')).toEqual(status);
+    expect(mocks.getAiStatus).toHaveBeenCalledOnce();
   });
 
   it('match:get-recommendation returns the recommendation kept in the main process', async () => {

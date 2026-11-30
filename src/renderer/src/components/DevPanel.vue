@@ -96,6 +96,14 @@
       </section>
 
       <section class="dev-section">
+        <h3 class="hx-label">高级自定义 AI Key（备选兜底）</h3>
+        <p class="dev-hint">
+          默认全程走官方零 Key 代理网关；仅当需要本地自定义 DeepSeek Key 作为配额用尽或离线时的备选兜底时配置。
+        </p>
+        <LlmSettingsCard embedded />
+      </section>
+
+      <section class="dev-section">
         <h3 class="hx-label">快捷操作</h3>
         <div class="dev-actions">
           <el-button size="small" class="hx-gold" @click="onOpenDevTools">打开开发者工具</el-button>
@@ -117,6 +125,7 @@ import { useLogStore } from '../stores/log';
 import { parseServerTime } from '../composables/skinCatalogLogic';
 import { useSkinCatalog } from '../composables/useSkinCatalog';
 import { APP_VERSION } from '../config/dev';
+import LlmSettingsCard from './match/LlmSettingsCard.vue';
 import type { LcuStatus } from '../../../preload/index';
 
 const dev = useDevStore();
@@ -258,6 +267,12 @@ function onLock(): void {
 }
 .dev-section h3 {
   margin: 0 0 10px;
+}
+.dev-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--hx-text-dim);
 }
 .dev-rows {
   display: flex;
