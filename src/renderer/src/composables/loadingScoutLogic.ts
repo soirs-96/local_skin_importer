@@ -1,4 +1,12 @@
-import type { ChampionMastery, MatchSnapshot, Opponent, PlayerGame } from '../../../shared/match';
+import type {
+  ChampionMastery,
+  ChampSelectSession,
+  MatchSnapshot,
+  Opponent,
+  PlayerGame
+} from '../../../shared/match';
+import { champSelectRoleLabel } from '../../../shared/gameLabels';
+import { lcuIconUrl } from '../../../shared/icons';
 import type { RosterScore } from '../../../shared/scoring';
 import { describeRosterScore, type RosterScoreState } from './useRosterScores';
 
@@ -16,6 +24,12 @@ export interface ScoutPlayerRow {
   championId: number;
   championName: string;
   championIconUrl: string | null;
+  /** 召唤师头像 URL（未选英雄时兜底显示，选人阶段队友透视用） */
+  avatarUrl?: string | null;
+  /** 分配位置中文标签（上单 / 打野 / 中单 / 射手 / 辅助） */
+  roleLabel?: string;
+  /** 排位段位展示串（如「荣耀黄金 III」） */
+  rankText?: string;
   puuid: string;
   scoreState: RosterScoreState;
   scoreValue: string;
@@ -25,6 +39,11 @@ export interface ScoutPlayerRow {
   isCarry: boolean;
   streak: StreakBadge | null;
   proficiency: string;
+}
+
+export interface AllyScoutBoard {
+  allies: ScoutPlayerRow[];
+  allyAvg: number | null;
 }
 
 export interface LoadingScoutBoard {
@@ -204,5 +223,69 @@ export function buildLoadingScoutBoard(
     enemies: enemy.rows,
     allyAvg: ally.avg,
     enemyAvg: enemy.avg
+  };
+}
+
+/**
+ * 构建选人/禁用阶段「队友战力透视」榜单（此时仅我方 5 人身份可见）。
+ *
+ * 复用与读条透视一致的大腿判定、连胜/连败识别与均分算法，
+ * 并在未选英雄前自动展示召唤师头像、分配分路与段位信息。
+ */
+export function buildAllyScoutBoard(
+  champSelect: ChampSelectSession | null,
+  scores: Record<string, RosterScore>,
+  games: Record<string, PlayerGame[]>,
+  loading: Record<string, boolean>,
+  mastery: ChampionMastery[]
+): AllyScoutBoard {
+  if (!champSelect || champSelect.myTeam.length === 0) {
+    return { allies: [], allyAvg: null };
+  }
+
+  const myCellId = champSelect.myCellId;
+  const memberMeta = new Map<
+    string,
+    { avatarUrl: string | null; roleLabel: string; rankText: string }
+  >();
+
+  const allyOps: Opponent[] = champSelect.myTeam.map((m) => {
+    const isSelf = myCellId >= 0 && m.cellId === myCellId;
+    const key = `ally-${m.puuid || m.summonerId || m.cellId}`;
+    memberMeta.set(key, {
+      avatarUrl: m.profileIconId > 0 ? lcuIconUrl('profile', m.profileIconId) : null,
+      roleLabel: champSelectRoleLabel(m.assignedPosition),
+      rankText: m.rankedDisplay
+    });
+    return {
+      summonerId: m.summonerId || m.cellId,
+      summonerName: m.displayName || '召唤师加载中…',
+      puuid: m.puuid,
+      championId: m.championId,
+      championName: m.championId > 0 ? m.championName : '',
+      championIconUrl: m.championId > 0 ? m.championIconUrl : null,
+      profileIconId: m.profileIconId,
+      side: 'ally',
+      isSelf
+    };
+  });
+
+  const ally = decorateSide(allyOps, scores, games, loading, mastery);
+  const rows = ally.rows.map((row, idx) => {
+    const m = champSelect.myTeam[idx];
+    const metaKey = `ally-${m.puuid || m.summonerId || m.cellId}`;
+    const extra = memberMeta.get(metaKey);
+    return {
+      ...row,
+      key: `ally-cell-${m.cellId}`,
+      avatarUrl: extra?.avatarUrl ?? null,
+      roleLabel: extra?.roleLabel ?? '',
+      rankText: extra?.rankText ?? ''
+    };
+  });
+
+  return {
+    allies: rows,
+    allyAvg: ally.avg
   };
 }

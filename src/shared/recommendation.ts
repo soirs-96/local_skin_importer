@@ -64,9 +64,9 @@ function sectionKind(title: string, itemCount: number): RecommendationSectionKin
   return knownSectionKind(title) ?? (itemCount > 0 ? 'items' : 'text');
 }
 
-/** 去掉列表项里的 markdown 强调 —— 面板上是纯文本,不用再渲染一遍。 */
+/** 去掉文本里的 markdown 强调 —— 面板上是纯文本,不用再渲染一遍。 */
 function cleanItem(text: string): string {
-  return text.replace(/\*\*/g, '').replace(/`/g, '').trim();
+  return text.replace(/\*\*/g, '').replace(/__/g, '').replace(/`/g, '').trim();
 }
 
 /**
@@ -117,7 +117,7 @@ export function parseRecommendation(markdown: string): ParsedRecommendation {
       continue;
     }
 
-    const listItem = line.match(/^[-*+]\s+(.*)$/);
+    const listItem = line.match(/^(?:[-*+•]|\d+[.)、])\s+(.*)$/);
     if (listItem) {
       const item = cleanItem(listItem[1]);
       if (!item) continue;
@@ -126,8 +126,10 @@ export function parseRecommendation(markdown: string): ParsedRecommendation {
       continue;
     }
 
-    if (current) current.text += `${line}\n`;
-    else preambleLines.push(line);
+    const cleanedLine = cleanItem(line);
+    if (!cleanedLine) continue;
+    if (current) current.text += `${cleanedLine}\n`;
+    else preambleLines.push(cleanedLine);
   }
 
   pushCurrent();
@@ -204,6 +206,11 @@ const SEPARATORS = new Set([
   '}',
   ':',
   '：',
+  '。',
+  ';',
+  '；',
+  '!',
+  '！',
   '、',
   ',',
   '，',
@@ -217,10 +224,20 @@ const SEPARATORS = new Set([
   '|'
 ]);
 
+/** 去掉说明文本首尾残留的标点分隔符，但保留 `(...)` / `（...）` 等括号说明。 */
+function trimNoteDelimiters(text: string): string {
+  return text
+    .replace(/^[:：。.,，、;；!！\-—~|\s]+/, '')
+    .replace(/[:：,，、;；\-—~|\s]+$/, '')
+    .trim();
+}
+
+const GENERIC_HERO_PREFIX = /^(主推|首选|推荐|备选|替补|次选|英雄)$/;
+
 /**
  * 从一段文字里认出英雄。
  *
- * AI 给的通常是纯名字,但也常带一句说明 —— 「千珏(主攻)」。
+ * AI 给的通常是纯名字,但也常带一句说明 —— 「千珏(主攻)」「洛：敌方突进多」。
  * 先按整段试,不行就按分隔符切成几段,一段一段试;认出来的那段当英雄名,
  * 剩下的当说明。
  *
@@ -245,12 +262,218 @@ export function matchChampion(label: string, index: ChampionIndex): ChampionMatc
   for (const segment of segments) {
     const hit = index.get(normalizeChampionName(segment.text));
     if (!hit) continue;
-    const before = text.slice(0, segment.start).trim();
-    const after = text.slice(segment.end).trim();
+    const rawBefore = trimNoteDelimiters(text.slice(0, segment.start));
+    const before = GENERIC_HERO_PREFIX.test(rawBefore) ? '' : rawBefore;
+    const after = trimNoteDelimiters(text.slice(segment.end));
     const note = [before, after].filter(Boolean).join(' ');
     return { id: hit.id, name: segment.text, note };
   }
   return null;
+}
+
+/** 面板上展示的一条推荐英雄（英雄名 + 推荐理由 + 匹配到的 ID）。 */
+export interface ParsedChampionEntry {
+  name: string;
+  note: string;
+  championId: number | null;
+}
+
+/**
+ * 把「主推英雄 / 备选英雄」小节拆成英雄条目列表。
+ *
+ * 关键规则：**不要把带逗号/顿号的推荐理由句子砍成多个假英雄**。
+ * 只有当整行不含句子标点（冒号/句号/分号）且拆出来的每段都是简短英雄名时，
+ * 才按 `、 , ， / |` 拆成多条；否则整行视为「一位英雄 + 它的推荐理由」。
+ */
+export function extractChampionEntries(
+  section: RecommendationSection | null,
+  index: ChampionIndex,
+  maxCount = 4
+): ParsedChampionEntry[] {
+  if (!section) return [];
+
+  const rawLines = [
+    ...section.items,
+    ...(section.text ? section.text.split(/\r?\n/) : [])
+  ]
+    .map((line) => cleanItem(line).replace(/^(?:[-*+•]|\d+[.)、])\s*/, '').trim())
+    .filter(Boolean);
+
+  const candidates: string[] = [];
+  for (const line of rawLines) {
+    const hasReasonPunctuation = /[:：。;；]/.test(line);
+    if (!hasReasonPunctuation) {
+      const parts = line
+        .split(/[、,，/|→>+]/)
+        .map((p) => p.replace(/^\d+[.)、]\s*/, '').trim())
+        .filter(Boolean);
+      if (parts.length >= 2) {
+        const looksLikeChampionList =
+          index.size > 0
+            ? parts.every((part) => {
+                const hit = matchChampion(part, index);
+                return hit !== null && hit.note.length <= 10;
+              })
+            : parts.every((part) => part.length <= 8);
+        if (looksLikeChampionList) {
+          candidates.push(...parts);
+          continue;
+        }
+      }
+    }
+    candidates.push(line);
+  }
+
+  const seen = new Set<string>();
+  const out: ParsedChampionEntry[] = [];
+  for (const raw of candidates) {
+    if (out.length >= maxCount) break;
+    const hit = matchChampion(raw, index);
+    const name = hit ? hit.name : raw;
+    const note = hit ? hit.note : '';
+    const key = hit ? `id:${hit.id}` : `raw:${normalizeChampionName(name) || name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name,
+      note,
+      championId: hit ? hit.id : null
+    });
+  }
+  return out;
+}
+
+/** 分组后的符文展示结构。 */
+export interface RuneGroup {
+  /** 分组标题，如「主系 · 坚决」「副系 · 启迪」「属性碎片」；平铺列表为空串 */
+  label: string;
+  /** 是否为主系 / 基石分组 */
+  isPrimary: boolean;
+  /** 该分组下的具体符文项 */
+  runes: string[];
+}
+
+function splitRuneList(text: string, dedupe = true): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of text.split(/[、,，→>+/|]/)) {
+    const cleaned = cleanItem(part)
+      .replace(/^\d+[.)、]\s*/, '')
+      .replace(/^[:：;；。\-—\s]+|[:：;；。\-—\s]+$/g, '')
+      .trim();
+    if (!cleaned) continue;
+    if (dedupe && seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    out.push(cleaned);
+  }
+  return out;
+}
+
+/**
+ * 把「核心天赋」小节解析成按「主系 / 副系 / 属性碎片」分组的清爽结构。
+ *
+ * 兼容：
+ * - 单行分号拼接：`主系**坚决**: 余震（基石）、生命源泉...; 副系**启迪**: 饼干配送...; 属性碎片: 适应之力...`
+ * - 多行列表：`- 主系坚决：余震、生命源泉...` / `- 副系启迪：...`
+ * - 简单平铺：`- 强攻系` / `- 致命节奏`（归入一个无标签分组）
+ */
+export function parseRuneGroups(section: RecommendationSection | null): RuneGroup[] {
+  if (!section) return [];
+
+  const rawLines = [
+    ...section.items,
+    ...(section.text ? section.text.split(/\r?\n/) : [])
+  ]
+    .map((line) => cleanItem(line).replace(/^(?:[-*+•]|\d+[.)、])\s*/, '').trim())
+    .filter(Boolean);
+
+  // 按分号拆段，同时处理用句号或空格连接「副系 / 属性碎片」的情况
+  const chunks = rawLines
+    .flatMap((line) =>
+      line
+        .replace(/[\s。]+(?=(?:主系|副系|属性碎片|小符文|符文碎片))/g, ';')
+        .split(/[;；]/)
+    )
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const grouped: RuneGroup[] = [];
+  const flatTokens: string[] = [];
+
+  for (const chunk of chunks) {
+    // 1. 主系坚决：余震、... / 主系（坚决）：余震、...
+    const treeMatch = chunk.match(
+      /^(主系|副系)\s*[（(【\[]?\s*([^：:（()）【】\[\]\s]{1,8})\s*[）)】\]]?\s*[:：]\s*(.+)$/
+    );
+    if (treeMatch) {
+      const runes = splitRuneList(treeMatch[3]);
+      if (runes.length > 0) {
+        grouped.push({
+          label: `${treeMatch[1]} · ${treeMatch[2]}`,
+          isPrimary: treeMatch[1] === '主系',
+          runes
+        });
+      }
+      continue;
+    }
+
+    // 2. 主系：坚决 - 余震、... / 副系：启迪（饼干配送、...）
+    const colonTreeMatch = chunk.match(
+      /^(主系|副系)\s*[:：]\s*([^、,，→>+/|：:\-—\s]{1,8})\s*[-—–]\s*(.+)$/
+    );
+    if (colonTreeMatch) {
+      const runes = splitRuneList(colonTreeMatch[3]);
+      if (runes.length > 0) {
+        grouped.push({
+          label: `${colonTreeMatch[1]} · ${colonTreeMatch[2]}`,
+          isPrimary: colonTreeMatch[1] === '主系',
+          runes
+        });
+      }
+      continue;
+    }
+
+    // 3. 属性碎片 / 小符文 / 符文碎片：适应之力、护甲、生命值（允许重复，如双适应之力）
+    const shardMatch = chunk.match(/^(属性碎片|小符文|符文碎片)\s*[:：]\s*(.+)$/);
+    if (shardMatch) {
+      const runes = splitRuneList(shardMatch[2], false);
+      if (runes.length > 0) {
+        grouped.push({
+          label: '属性碎片',
+          isPrimary: false,
+          runes
+        });
+      }
+      continue;
+    }
+
+    // 4. 其它短前缀分组，如「基石：余震」「主系：余震、生命源泉」
+    const genericMatch = chunk.match(/^([^：:、,，→>+/|]{2,8})\s*[:：]\s*(.+)$/);
+    if (genericMatch) {
+      const label = genericMatch[1].trim();
+      const runes = splitRuneList(genericMatch[2]);
+      if (runes.length > 0) {
+        grouped.push({
+          label,
+          isPrimary: label.includes('主系') || label.includes('基石'),
+          runes
+        });
+      }
+      continue;
+    }
+
+    flatTokens.push(...splitRuneList(chunk));
+  }
+
+  if (grouped.length === 0) {
+    if (flatTokens.length === 0) return [];
+    return [{ label: '', isPrimary: true, runes: flatTokens }];
+  }
+
+  if (flatTokens.length > 0) {
+    grouped.push({ label: '', isPrimary: false, runes: flatTokens });
+  }
+  return grouped;
 }
 
 /* -------------------------------------------------------------------------- */

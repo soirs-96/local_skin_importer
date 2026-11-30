@@ -84,6 +84,30 @@ export const LANE_LABELS: Record<string, string> = {
   BOTTOM: '射手'
 };
 
+/**
+ * 选人阶段分配位置(LCU assignedPosition) → 中文。
+ *
+ * LCU 选人接口返回的是小写 `top` / `jungle` / `middle` / `bottom` / `utility`
+ * （`utility` 即辅助位），兼容后端或别名 `support` / `mid` / `bot` / `adc`。
+ */
+export const CHAMP_SELECT_ROLE_LABELS: Record<string, string> = {
+  TOP: '上单',
+  JUNGLE: '打野',
+  MIDDLE: '中单',
+  MID: '中单',
+  BOTTOM: '射手',
+  BOT: '射手',
+  ADC: '射手',
+  SUPPORT: '辅助',
+  UTILITY: '辅助'
+};
+
+export function champSelectRoleLabel(role: string): string {
+  const key = (role ?? '').trim().toUpperCase();
+  if (!key) return '';
+  return CHAMP_SELECT_ROLE_LABELS[key] ?? role.trim();
+}
+
 export function mapIdLabel(mapId: number): string {
   return MAP_ID_LABELS[mapId] ?? '';
 }

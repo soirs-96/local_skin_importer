@@ -95,23 +95,15 @@
 <script setup lang="ts">
 import type { ChampSelectMember, ChampSelectSession } from '../../../../shared/match';
 import { lcuIconUrl } from '../../../../shared/icons';
+import { champSelectRoleLabel } from '../../../../shared/gameLabels';
 import { useBrokenIcons } from '../../composables/useBrokenIcons';
 
 const props = defineProps<{ session: ChampSelectSession }>();
 
 const { isBroken, markBroken } = useBrokenIcons();
 
-const ROLE_LABELS: Record<string, string> = {
-  TOP: '上单',
-  JUNGLE: '打野',
-  MIDDLE: '中单',
-  BOTTOM: '射手',
-  SUPPORT: '辅助',
-  '': '未定'
-};
-
 function roleLabel(position: string): string {
-  return ROLE_LABELS[position.toUpperCase()] ?? position;
+  return champSelectRoleLabel(position) || '未定';
 }
 
 function isMe(member: ChampSelectMember): boolean {

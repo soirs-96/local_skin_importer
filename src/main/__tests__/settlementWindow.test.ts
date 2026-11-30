@@ -134,6 +134,7 @@ import {
   computeExpandedBounds,
   computeSettlementWindowPosition,
   computeSnapToEdgeBounds,
+  hasChampSelectPicks,
   isLiveInGameSnapshot,
   isLoadingPhaseSnapshot,
   settlementWindow
@@ -317,33 +318,75 @@ describe('settlementWindow', () => {
     expect(endWin.close).not.toHaveBeenCalled();
   });
 
-  it('auto-pops ai-recommend on unlocked champ_select, switches to skin-picker once on lock, and hides on leave', () => {
-    const makeSnap = (state: 'idle' | 'champ_select' | 'lobby' | 'in_game', locked = false) => ({
-      state,
-      summoner: null,
-      live: null,
-      champSelect:
-        state === 'champ_select'
-          ? {
-              myTeam: [],
-              theirTeam: [],
-              myRole: 'MIDDLE',
-              myChampionId: locked ? 103 : 0,
-              myChampionLocked: locked,
-              mySkinId: 0,
-              mySelectedSkinId: -1,
-              myCellId: 1,
-              bannedChampions: []
-            }
-          : null,
-      ranked: [],
-      recent: null,
-      mastery: [],
-      rankedSource: null,
-      wsStatus: 'connected' as const,
-      lastError: null,
-      updatedAt: 1
+  it('auto-pops ally-scout on ban/0-pick champ_select, switches to ai-recommend once picks appear, then skin-picker on lock, and hides on leave', () => {
+    const makeMember = (cellId: number, championId: number) => ({
+      cellId,
+      championId,
+      championName: championId > 0 ? `Hero#${championId}` : '',
+      championIconUrl: null,
+      assignedPosition: 'middle',
+      skinId: 0,
+      selectedSkinId: -1,
+      summonerId: 1000 + cellId,
+      puuid: `p-${cellId}`,
+      displayName: `Player${cellId}`,
+      tagLine: '',
+      summonerLevel: 100,
+      profileIconId: 1,
+      rankedDisplay: ''
     });
+
+    const makeSnap = (
+      state: 'idle' | 'champ_select' | 'lobby' | 'in_game',
+      opts: { locked?: boolean; allyPicked?: number; enemyPicked?: number } = {}
+    ) => {
+      const locked = opts.locked ?? false;
+      const allyPicked = opts.allyPicked ?? 0;
+      const enemyPicked = opts.enemyPicked ?? 0;
+      return {
+        state,
+        summoner: null,
+        live: null,
+        champSelect:
+          state === 'champ_select'
+            ? {
+                myTeam: Array.from({ length: 5 }, (_, i) =>
+                  makeMember(i, i < allyPicked ? 100 + i : 0)
+                ),
+                theirTeam: Array.from({ length: 5 }, (_, i) =>
+                  makeMember(5 + i, i < enemyPicked ? 200 + i : 0)
+                ),
+                myRole: 'utility',
+                myChampionId: locked ? 103 : 0,
+                myChampionLocked: locked,
+                mySkinId: 0,
+                mySelectedSkinId: -1,
+                myCellId: 0,
+                bannedChampions: []
+              }
+            : null,
+        ranked: [],
+        recent: null,
+        mastery: [],
+        rankedSource: null,
+        wsStatus: 'connected' as const,
+        lastError: null,
+        updatedAt: 1
+      };
+    };
+
+    expect(hasChampSelectPicks(makeSnap('champ_select', { allyPicked: 0, enemyPicked: 0 }))).toBe(
+      false
+    );
+    expect(hasChampSelectPicks(makeSnap('champ_select', { allyPicked: 1, enemyPicked: 0 }))).toBe(
+      false
+    );
+    expect(hasChampSelectPicks(makeSnap('champ_select', { allyPicked: 0, enemyPicked: 1 }))).toBe(
+      true
+    );
+    expect(hasChampSelectPicks(makeSnap('champ_select', { allyPicked: 2, enemyPicked: 0 }))).toBe(
+      true
+    );
 
     // 客户端刚连上(idle → lobby) → 默认停留在「大厅备战」
     settlementWindow.handleMatchSnapshot(makeSnap('idle'));
@@ -351,43 +394,60 @@ describe('settlementWindow', () => {
     expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
     expect(mocks.created).toHaveLength(0);
 
-    // 进入选人且未锁英雄 → 不抢焦点自动弹出「AI 推荐」
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', false));
+    // 进入选人（禁用/0选人阶段）→ 不抢焦点自动弹出「队友透视」
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 0, enemyPicked: 0 }));
     expect(mocks.created).toHaveLength(1);
     const win = mocks.created[0];
-    expect(settlementWindow.getState().activeTab).toBe('ai-recommend');
+    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
     expect(settlementWindow.isWindow(win as unknown as Electron.BrowserWindow)).toBe(true);
     win.emit('ready-to-show');
     expect(win.showInactive).toHaveBeenCalledTimes(1);
 
-    // 同一轮选人继续轮询不会重复新建窗口
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', false));
+    // 禁用阶段继续轮询不会重复新建窗口或强切 AI 推荐
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 1, enemyPicked: 0 }));
     expect(mocks.created).toHaveLength(1);
+    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
+
+    // 敌方开始选出英雄 → 自动切至「AI 推荐」（一次）
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 1, enemyPicked: 1 }));
+    expect(settlementWindow.getState().activeTab).toBe('ai-recommend');
+    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'ai-recommend');
+
+    // 选人阶段继续轮询不再强切 AI 推荐，允许玩家点回「队友透视」
+    win.webContents.send.mockClear();
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 2, enemyPicked: 2 }));
+    expect(win.webContents.send).not.toHaveBeenCalled();
 
     // 锁定英雄 → 无缝切到「选皮推荐」
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', true));
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { locked: true, allyPicked: 3, enemyPicked: 2 }));
     expect(settlementWindow.getState().activeTab).toBe('skin-picker');
     expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'skin-picker');
 
     // 同一锁定英雄重复轮询 / 回调不再强切,保证玩家可手动切回「AI 推荐」抄天赋出装
     win.webContents.send.mockClear();
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', true));
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { locked: true, allyPicked: 3, enemyPicked: 2 }));
     settlementWindow.handleChampionLocked(103);
     expect(win.webContents.send).not.toHaveBeenCalled();
 
     // 离开选人回到大厅 → 自动收起且下次默认落位「大厅备战」
-    settlementWindow.handleMatchSnapshot(makeSnap('lobby', false));
+    settlementWindow.handleMatchSnapshot(makeSnap('lobby'));
     expect(win.close).toHaveBeenCalledTimes(1);
     expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
 
-    // 下一轮选人未锁英雄 → 再次弹出「AI 推荐」
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', false));
+    // 下一轮选人（0选人禁用阶段）→ 再次弹出「队友透视」，秒退回大厅自动收起
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 0, enemyPicked: 0 }));
     expect(mocks.created).toHaveLength(2);
-    expect(settlementWindow.getState().activeTab).toBe('ai-recommend');
+    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
+    settlementWindow.handleMatchSnapshot(makeSnap('lobby'));
+    expect(mocks.created[1].close).toHaveBeenCalledTimes(1);
+    expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
 
     // 离开选人进入对局 → 自动收起释放画面视野
-    settlementWindow.handleMatchSnapshot(makeSnap('in_game', false));
-    expect(mocks.created[1].close).toHaveBeenCalledTimes(1);
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 0, enemyPicked: 1 }));
+    expect(mocks.created).toHaveLength(3);
+    expect(settlementWindow.getState().activeTab).toBe('ai-recommend');
+    settlementWindow.handleMatchSnapshot(makeSnap('in_game'));
+    expect(mocks.created[2].close).toHaveBeenCalledTimes(1);
   });
 
   it('keeps window open for GameStart / 0s loading scout, then strictly closes once live gameTime > 0', () => {

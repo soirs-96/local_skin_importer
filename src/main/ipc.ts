@@ -29,7 +29,7 @@ import { fetchMatchProfile } from './match/positionStats';
 import { writeAutoAcceptPrefs } from './autoAcceptState';
 import { lobbyService } from './lobby/service';
 import { fetchLobbyPlayerProfile } from './lobby/profile';
-import { settlementWindow } from './settlementWindow';
+import { hasChampSelectPicks, settlementWindow } from './settlementWindow';
 import { skinPickerService } from './match/skinPicker';
 import * as devLogger from './devLogger';
 import { MATCH_STATE_CHANNEL } from '../shared/match';
@@ -694,6 +694,7 @@ export function registerIpcHandlers(): void {
     if (
       tab !== undefined &&
       tab !== 'lobby-prep' &&
+      tab !== 'ally-scout' &&
       tab !== 'ai-recommend' &&
       tab !== 'skin-picker' &&
       tab !== 'settlement'
@@ -706,7 +707,13 @@ export function registerIpcHandlers(): void {
     } else {
       const snap = matchPoller.getSnapshot();
       if (snap?.state === 'champ_select') {
-        targetTab = snap.champSelect?.myChampionLocked ? 'skin-picker' : 'ai-recommend';
+        if (snap.champSelect?.myChampionLocked) {
+          targetTab = 'skin-picker';
+        } else if (hasChampSelectPicks(snap)) {
+          targetTab = 'ai-recommend';
+        } else {
+          targetTab = 'ally-scout';
+        }
       } else if (skinPickerService.getState().active) {
         targetTab = 'skin-picker';
       } else {

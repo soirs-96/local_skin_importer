@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   buildChampionIndex,
   buildItemIndex,
+  extractChampionEntries,
   matchChampion,
   matchItem,
   normalizeChampionName,
-  parseRecommendation
+  parseRecommendation,
+  parseRuneGroups
 } from '../recommendation';
 
 /** AI 正常返回的那份 —— 五个固定小节。 */
@@ -157,5 +159,111 @@ describe('buildItemIndex / matchItem', () => {
   it('认不出来或索引为空时返回 null', () => {
     expect(matchItem('不存在的神话装备', index)).toBeNull();
     expect(matchItem('中娅沙漏', new Map())).toBeNull();
+  });
+});
+
+describe('extractChampionEntries', () => {
+  const index = buildChampionIndex([
+    { id: 89, name: '蕾欧娜' },
+    { id: 497, name: '洛' },
+    { id: 104, name: '格雷福斯' },
+    { id: 22, name: '艾希' },
+    { id: 245, name: '艾克' },
+    { id: 222, name: '千珏' },
+    { id: 234, name: '佛耶戈' }
+  ]);
+
+  it('带推荐理由的长句不会把敌方英雄或半句话拆成多个推荐英雄', () => {
+    const parsed = parseRecommendation(
+      [
+        '## 主推英雄',
+        '**蕾欧娜**。敌方四人中，格雷福斯、艾希均依赖普攻与突进输出，蕾欧娜的多重硬控（Q晕、E定身）克制明显。',
+        '',
+        '## 备选英雄',
+        '- 洛：敌方突进多，我方需要机动开团与保护，R闪魅惑可反打艾克、格雷福斯'
+      ].join('\n')
+    );
+
+    const primary = extractChampionEntries(parsed.sections[0], index);
+    expect(primary).toHaveLength(1);
+    expect(primary[0]).toEqual({
+      name: '蕾欧娜',
+      note: '敌方四人中，格雷福斯、艾希均依赖普攻与突进输出，蕾欧娜的多重硬控（Q晕、E定身）克制明显。',
+      championId: 89
+    });
+
+    const backup = extractChampionEntries(parsed.sections[1], index);
+    expect(backup).toHaveLength(1);
+    expect(backup[0]).toEqual({
+      name: '洛',
+      note: '敌方突进多，我方需要机动开团与保护，R闪魅惑可反打艾克、格雷福斯',
+      championId: 497
+    });
+  });
+
+  it('纯英雄名顿号/斜杠并列行依然拆成多个英雄', () => {
+    const parsed = parseRecommendation('## 主推英雄\n千珏、佛耶戈');
+    const entries = extractChampionEntries(parsed.sections[0], index);
+    expect(entries.map((e) => e.name)).toEqual(['千珏', '佛耶戈']);
+    expect(entries.map((e) => e.championId)).toEqual([222, 234]);
+  });
+});
+
+describe('parseRuneGroups', () => {
+  it('将分号拼接且带 markdown 星号的天赋拆成主系 / 副系 / 属性碎片三组', () => {
+    const parsed = parseRecommendation(
+      '## 核心天赋\n主系**坚决**: 余震（基石）、生命源泉、骸骨镀层、坚定; 副系**启迪**: 饼干配送、星界洞悉; 属性碎片: 适应之力、护甲、护甲'
+    );
+    expect(parseRuneGroups(parsed.sections[0])).toEqual([
+      {
+        label: '主系 · 坚决',
+        isPrimary: true,
+        runes: ['余震（基石）', '生命源泉', '骸骨镀层', '坚定']
+      },
+      {
+        label: '副系 · 启迪',
+        isPrimary: false,
+        runes: ['饼干配送', '星界洞悉']
+      },
+      {
+        label: '属性碎片',
+        isPrimary: false,
+        runes: ['适应之力', '护甲', '护甲']
+      }
+    ]);
+  });
+
+  it('句号分隔的副系与属性碎片也能正确拆开', () => {
+    const parsed = parseRecommendation(
+      '## 核心天赋\n主系坚决：余震、生命源泉、骸骨镀层、坚定。副系启迪：海克斯科技闪现罗网、星界洞悉。属性碎片：冷却缩减、护甲、生命值。'
+    );
+    expect(parseRuneGroups(parsed.sections[0])).toEqual([
+      {
+        label: '主系 · 坚决',
+        isPrimary: true,
+        runes: ['余震', '生命源泉', '骸骨镀层', '坚定']
+      },
+      {
+        label: '副系 · 启迪',
+        isPrimary: false,
+        runes: ['海克斯科技闪现罗网', '星界洞悉']
+      },
+      {
+        label: '属性碎片',
+        isPrimary: false,
+        runes: ['冷却缩减', '护甲', '生命值']
+      }
+    ]);
+  });
+
+  it('简单平铺列表退回单组展示', () => {
+    const parsed = parseRecommendation('## 核心天赋\n- 强攻系\n- 致命节奏');
+    expect(parseRuneGroups(parsed.sections[0])).toEqual([
+      {
+        label: '',
+        isPrimary: true,
+        runes: ['强攻系', '致命节奏']
+      }
+    ]);
   });
 });

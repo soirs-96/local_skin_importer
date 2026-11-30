@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChampionMastery, MatchSnapshot, Opponent, PlayerGame } from '../../../../shared/match';
 import type { RosterScore } from '../../../../shared/scoring';
 import {
+  buildAllyScoutBoard,
   buildLoadingScoutBoard,
   computeChampionProficiency,
   computeStreak,
@@ -184,5 +185,90 @@ describe('loadingScoutLogic', () => {
     // 敌方无人到 7.0，但 e1 达到 6.8(>=6.5) 被标为队内大腿
     expect(board.enemies.find((r) => r.puuid === 'e1')?.isCarry).toBe(true);
     expect(board.enemies.find((r) => r.puuid === 'e2')?.streak?.label).toBe('3连败');
+  });
+
+  it('builds ally scout board during ban/champ-select with role labels, avatars, streaks and carry highlight', () => {
+    expect(buildAllyScoutBoard(null, {}, {}, {}, [])).toEqual({ allies: [], allyAvg: null });
+
+    const board = buildAllyScoutBoard(
+      {
+        myTeam: [
+          {
+            cellId: 0,
+            championId: 0,
+            championName: '#0',
+            championIconUrl: null,
+            assignedPosition: 'utility',
+            skinId: 0,
+            selectedSkinId: -1,
+            summonerId: 1001,
+            puuid: 'p-self',
+            displayName: '林俊杰',
+            tagLine: '18557',
+            summonerLevel: 300,
+            profileIconId: 588,
+            rankedDisplay: '璀璨钻石 IV'
+          },
+          {
+            cellId: 1,
+            championId: 266,
+            championName: '亚托克斯',
+            championIconUrl: 'lcuicon://champion/266.png',
+            assignedPosition: 'top',
+            skinId: 0,
+            selectedSkinId: -1,
+            summonerId: 1002,
+            puuid: 'p-carry',
+            displayName: '很高掉',
+            tagLine: '46708',
+            summonerLevel: 210,
+            profileIconId: 777,
+            rankedDisplay: '超凡大师'
+          }
+        ],
+        theirTeam: [],
+        myRole: 'utility',
+        myChampionId: 0,
+        myChampionLocked: false,
+        mySkinId: 0,
+        mySelectedSkinId: -1,
+        myCellId: 0,
+        bannedChampions: []
+      },
+      {
+        'p-self': makeScore(5.0, 8, 4),
+        'p-carry': makeScore(7.6, 10, 8)
+      },
+      {
+        'p-self': [
+          makeGame({ win: false }),
+          makeGame({ win: false }),
+          makeGame({ win: false }),
+          makeGame({ win: false })
+        ],
+        'p-carry': [makeGame({ championId: 266, win: true })]
+      },
+      {},
+      []
+    );
+
+    expect(board.allyAvg).toBe(6.3);
+    expect(board.allies).toHaveLength(2);
+
+    const selfRow = board.allies[0];
+    expect(selfRow.isSelf).toBe(true);
+    expect(selfRow.roleLabel).toBe('辅助');
+    expect(selfRow.championName).toBe('');
+    expect(selfRow.championIconUrl).toBeNull();
+    expect(selfRow.avatarUrl).toContain('588');
+    expect(selfRow.rankText).toBe('璀璨钻石 IV');
+    expect(selfRow.streak?.label).toBe('4连败');
+
+    const carryRow = board.allies[1];
+    expect(carryRow.isCarry).toBe(true);
+    expect(carryRow.roleLabel).toBe('上单');
+    expect(carryRow.championName).toBe('亚托克斯');
+    expect(carryRow.championIconUrl).toBe('lcuicon://champion/266.png');
+    expect(carryRow.proficiency).toBe('近10局 1场');
   });
 });

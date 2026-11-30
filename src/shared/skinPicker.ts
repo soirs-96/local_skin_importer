@@ -22,7 +22,12 @@ export const OPEN_LOBBY_CHANNEL = 'lobby:open-main-window';
 /** 副窗口请求唤醒主窗口并直接打开皮肤图鉴/评分弹窗的推送频道。 */
 export const OPEN_SKIN_REVIEW_CHANNEL = 'sync:open-skin-review';
 
-export type SecondaryWindowTab = 'lobby-prep' | 'ai-recommend' | 'skin-picker' | 'settlement';
+export type SecondaryWindowTab =
+  | 'lobby-prep'
+  | 'ally-scout'
+  | 'ai-recommend'
+  | 'skin-picker'
+  | 'settlement';
 
 export interface SkinPickerPrefs {
   /** 锁定英雄时是否自动帮客户端切到评分最高的已拥有皮肤(默认关闭)。 */

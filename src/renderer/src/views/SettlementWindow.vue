@@ -34,11 +34,20 @@
           <button
             type="button"
             class="tab-btn"
+            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'ally-scout' }"
+            @click="selectTab('ally-scout')"
+          >
+            <span>战绩OB</span>
+            <span v-if="inChampSelect && !isChampLocked && !hasDraftPicks" class="tab-dot tab-dot--blue" />
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
             :class="{ 'is-active': !loadingScoutVisible && activeTab === 'ai-recommend' }"
             @click="selectTab('ai-recommend')"
           >
-            <span>AI 推荐</span>
-            <span v-if="inChampSelect && !isChampLocked" class="tab-dot tab-dot--blue" />
+            <span>BP 教练</span>
+            <span v-if="inChampSelect && !isChampLocked && hasDraftPicks" class="tab-dot tab-dot--blue" />
           </button>
           <button
             type="button"
@@ -103,6 +112,13 @@
 
       <LobbyPrepPanel v-else-if="activeTab === 'lobby-prep'" />
 
+      <AllyScoutPanel
+        v-else-if="activeTab === 'ally-scout'"
+        :champ-select="matchSnapshot?.champSelect ?? null"
+        :mastery="matchSnapshot?.mastery ?? []"
+        @go-ai="selectTab('ai-recommend')"
+      />
+
       <AiRecommendPanel
         v-else-if="activeTab === 'ai-recommend'"
         :champ-select="matchSnapshot?.champSelect ?? null"
@@ -152,6 +168,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { ElMessage, ElNotification } from 'element-plus';
 import LoadingScoutPanel from '../components/match/LoadingScoutPanel.vue';
 import LobbyPrepPanel from '../components/match/LobbyPrepPanel.vue';
+import AllyScoutPanel from '../components/match/AllyScoutPanel.vue';
 import AiRecommendPanel from '../components/match/AiRecommendPanel.vue';
 import SkinPickerPanel from '../components/match/SkinPickerPanel.vue';
 import SkinRatingPanel from '../components/match/SkinRatingPanel.vue';
@@ -183,6 +200,12 @@ const inChampSelect = computed<boolean>(() => matchSnapshot.value?.state === 'ch
 const isChampLocked = computed<boolean>(
   () => matchSnapshot.value?.champSelect?.myChampionLocked === true
 );
+const hasDraftPicks = computed<boolean>(() => {
+  const cs = matchSnapshot.value?.champSelect;
+  if (!cs) return false;
+  if (cs.theirTeam.some((m) => m.championId > 0)) return true;
+  return cs.myTeam.filter((m) => m.championId > 0).length >= 2;
+});
 const inLoadingPhase = computed<boolean>(() => isLoadingPhase(matchSnapshot.value));
 const loadingDismissed = ref(false);
 const loadingScoutVisible = computed<boolean>(
@@ -692,14 +715,14 @@ onBeforeUnmount(() => {
 .tab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   height: 26px;
-  padding: 0 6px;
+  padding: 0 5px;
   background: transparent;
   border: 1px solid transparent;
   color: var(--hx-text-dim);
   font-size: 11px;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   cursor: pointer;
   transition:

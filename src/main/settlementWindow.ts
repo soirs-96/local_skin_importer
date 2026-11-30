@@ -56,6 +56,19 @@ export function isLoadingPhaseSnapshot(snapshot: MatchSnapshot): boolean {
 }
 
 /**
+ * 判断快照是否已进入「有选人阵容可分析」的阶段（而非禁用阶段 / 双方 0/5）：
+ * 敌方至少亮/选出 1 名英雄，或我方至少选出 2 名英雄时，AI 推荐才有足够阵容上下文。
+ */
+export function hasChampSelectPicks(snapshot: MatchSnapshot): boolean {
+  const cs = snapshot.champSelect;
+  if (!cs) return false;
+  const enemyPicked = cs.theirTeam.filter((m) => m.championId > 0).length;
+  if (enemyPicked >= 1) return true;
+  const allyPicked = cs.myTeam.filter((m) => m.championId > 0).length;
+  return allyPicked >= 2;
+}
+
+/**
  * 判断快照是否已正式进入召唤师峡谷对局画面(严格零遮挡退出条件):
  * - 收到 2999 Live Client 返回且 `gameTime > 0`;
  * - 兼容不含 live 与 gameflowPhase 的旧式合成 `in_game` 快照。
@@ -185,7 +198,9 @@ class SettlementWindowManager {
   private lastMatchState: MatchState | null = null;
   /** 最近一次弹出局末打分窗的时间戳 */
   private lastSettlementOpenedAt = 0;
-  /** 本次选人阶段是否已自动弹出过「AI 推荐」 —— 避免玩家关掉后每 2 秒又顶出来 */
+  /** 本次选人阶段是否已自动弹出过「队友透视」 —— 避免玩家关掉后每 2 秒又顶出来 */
+  private poppedAllyScoutForChampSelect = false;
+  /** 本次选人阶段是否已自动切到过「AI 推荐」 —— 允许玩家手动点回「队友透视」 */
   private poppedAiForChampSelect = false;
   /** 本次选人阶段已自动切到「选皮推荐」的锁定英雄 ID(0 = 尚未切过) —— 允许玩家手动点回「AI 推荐」 */
   private poppedSkinPickerChampId = 0;
@@ -379,6 +394,7 @@ class SettlementWindowManager {
     const key = championId > 0 ? championId : -1;
     if (this.poppedSkinPickerChampId === key) return;
     this.poppedSkinPickerChampId = key;
+    this.poppedAllyScoutForChampSelect = true;
     this.poppedAiForChampSelect = true;
     this.open({ focus: false, tab: 'skin-picker', expand: true });
   }
@@ -414,6 +430,7 @@ class SettlementWindowManager {
   handleMatchSnapshot(snapshot: MatchSnapshot): void {
     if (isLiveInGameSnapshot(snapshot)) {
       this.poppedLoadingScout = false;
+      this.poppedAllyScoutForChampSelect = false;
       this.poppedAiForChampSelect = false;
       this.poppedSkinPickerChampId = 0;
       this.handleMatchState('in_game');
@@ -424,6 +441,7 @@ class SettlementWindowManager {
       // 仍在读条加载期(哪怕 2999 刚吐出 gameTime=0 初始帧)不把 lastMatchState 记成 'in_game',
       // 确保正式进入峡谷(gameTime > 0)时边沿检测 `prev !== 'in_game'` 必然触发零遮挡关闭。
       this.lastMatchState = 'lobby';
+      this.poppedAllyScoutForChampSelect = false;
       this.poppedAiForChampSelect = false;
       this.poppedSkinPickerChampId = 0;
       if (!this.poppedLoadingScout) {
@@ -442,13 +460,22 @@ class SettlementWindowManager {
         this.handleChampionLocked(snapshot.champSelect?.myChampionId ?? 0);
         return;
       }
-      if (!this.poppedAiForChampSelect) {
-        this.poppedAiForChampSelect = true;
-        this.open({ focus: false, tab: 'ai-recommend' });
+      if (hasChampSelectPicks(snapshot)) {
+        this.poppedAllyScoutForChampSelect = true;
+        if (!this.poppedAiForChampSelect) {
+          this.poppedAiForChampSelect = true;
+          this.open({ focus: false, tab: 'ai-recommend' });
+        }
+        return;
+      }
+      if (!this.poppedAllyScoutForChampSelect) {
+        this.poppedAllyScoutForChampSelect = true;
+        this.open({ focus: false, tab: 'ally-scout' });
       }
       return;
     }
 
+    this.poppedAllyScoutForChampSelect = false;
     this.poppedAiForChampSelect = false;
     this.poppedSkinPickerChampId = 0;
   }
@@ -466,6 +493,7 @@ class SettlementWindowManager {
     this.lastMatchState = state;
 
     if (state !== 'champ_select') {
+      this.poppedAllyScoutForChampSelect = false;
       this.poppedAiForChampSelect = false;
       this.poppedSkinPickerChampId = 0;
     }
@@ -484,7 +512,9 @@ class SettlementWindowManager {
     if (
       prev === 'champ_select' &&
       state !== 'champ_select' &&
-      (this.activeTab === 'skin-picker' || this.activeTab === 'ai-recommend')
+      (this.activeTab === 'skin-picker' ||
+        this.activeTab === 'ai-recommend' ||
+        this.activeTab === 'ally-scout')
     ) {
       this.activeTab = 'lobby-prep';
       this.close();
@@ -537,6 +567,7 @@ class SettlementWindowManager {
     this.lastOpenedKey = '';
     this.lastMatchState = null;
     this.lastSettlementOpenedAt = 0;
+    this.poppedAllyScoutForChampSelect = false;
     this.poppedAiForChampSelect = false;
     this.poppedSkinPickerChampId = 0;
     this.poppedLoadingScout = false;

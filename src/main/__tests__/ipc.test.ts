@@ -270,22 +270,26 @@ vi.mock('../lobby/service', () => ({
 }));
 
 // 局末结算副窗口会真的 new BrowserWindow,单测里换掉。
-vi.mock('../settlementWindow', () => ({
-  settlementWindow: {
-    open: mocks.settlementWindowOpen,
-    close: mocks.settlementWindowClose,
-    getState: mocks.settlementWindowGetState,
-    setPinned: mocks.settlementWindowSetPinned,
-    setCollapsed: mocks.settlementWindowSetCollapsed,
-    moveOrb: mocks.settlementWindowMoveOrb,
-    snapOrbToEdge: mocks.settlementWindowSnapOrb,
-    handleSettlement: mocks.settlementWindowHandle,
-    handleChampionLocked: mocks.settlementWindowHandleChampionLocked,
-    handleMatchState: mocks.settlementWindowHandleMatchState,
-    handleMatchSnapshot: mocks.settlementWindowHandleMatchSnapshot,
-    isWindow: mocks.settlementWindowIsWindow
-  }
-}));
+vi.mock('../settlementWindow', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../settlementWindow')>();
+  return {
+    hasChampSelectPicks: actual.hasChampSelectPicks,
+    settlementWindow: {
+      open: mocks.settlementWindowOpen,
+      close: mocks.settlementWindowClose,
+      getState: mocks.settlementWindowGetState,
+      setPinned: mocks.settlementWindowSetPinned,
+      setCollapsed: mocks.settlementWindowSetCollapsed,
+      moveOrb: mocks.settlementWindowMoveOrb,
+      snapOrbToEdge: mocks.settlementWindowSnapOrb,
+      handleSettlement: mocks.settlementWindowHandle,
+      handleChampionLocked: mocks.settlementWindowHandleChampionLocked,
+      handleMatchState: mocks.settlementWindowHandleMatchState,
+      handleMatchSnapshot: mocks.settlementWindowHandleMatchSnapshot,
+      isWindow: mocks.settlementWindowIsWindow
+    }
+  };
+});
 
 vi.mock('../match/skinPicker', () => ({
   skinPickerService: {
@@ -736,9 +740,26 @@ describe('IPC wiring', () => {
       expand: true
     });
 
+    // 选人阶段（0 选人禁用期）→ 默认落位「队友透视」
     mocks.matchPollerGetSnapshot.mockReturnValue({
       state: 'champ_select',
-      champSelect: { myChampionLocked: false }
+      champSelect: { myChampionLocked: false, myTeam: [], theirTeam: [] }
+    });
+    await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
+    expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
+      focus: true,
+      tab: 'ally-scout',
+      expand: true
+    });
+
+    // 选人阶段（敌方已开始选英雄且我方未锁）→ 默认落位「AI 推荐」
+    mocks.matchPollerGetSnapshot.mockReturnValue({
+      state: 'champ_select',
+      champSelect: {
+        myChampionLocked: false,
+        myTeam: [],
+        theirTeam: [{ championId: 104 }]
+      }
     });
     await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
     expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({

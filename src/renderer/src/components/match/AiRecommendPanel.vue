@@ -134,18 +134,21 @@
           <div class="box-title hx-label">主推英雄</div>
           <div v-if="primaryChamps.length > 0" class="hero-list">
             <div v-for="(c, idx) in primaryChamps" :key="`p-${idx}`" class="hero-item">
-              <img
-                v-if="c.iconUrl && !isBroken(c.iconUrl)"
-                class="hero-icon"
-                :src="c.iconUrl"
-                :alt="c.text"
-                @error="markBroken(c.iconUrl)"
-              />
-              <span v-else class="hero-icon hero-icon--empty">{{ c.text.slice(0, 1) }}</span>
-              <div class="hero-meta">
-                <span class="hero-name">{{ c.text }}</span>
-                <span v-if="c.note" class="hero-note">{{ c.note }}</span>
+              <div class="hero-head">
+                <img
+                  v-if="c.iconUrl && !isBroken(c.iconUrl)"
+                  class="hero-icon"
+                  :src="c.iconUrl"
+                  :alt="c.text"
+                  @error="markBroken(c.iconUrl)"
+                />
+                <span v-else class="hero-icon hero-icon--empty">{{ c.text.slice(0, 1) }}</span>
+                <div class="hero-meta">
+                  <span class="hero-name" :title="c.text">{{ c.text }}</span>
+                  <span v-if="c.tag" class="hero-note" :title="c.tag">{{ c.tag }}</span>
+                </div>
               </div>
+              <p v-if="c.reason" class="hero-reason" :title="c.reason">{{ c.reason }}</p>
             </div>
           </div>
           <span v-else class="box-empty">—</span>
@@ -155,36 +158,50 @@
           <div class="box-title hx-label">备选英雄</div>
           <div v-if="backupChamps.length > 0" class="hero-list">
             <div v-for="(c, idx) in backupChamps" :key="`b-${idx}`" class="hero-item">
-              <img
-                v-if="c.iconUrl && !isBroken(c.iconUrl)"
-                class="hero-icon"
-                :src="c.iconUrl"
-                :alt="c.text"
-                @error="markBroken(c.iconUrl)"
-              />
-              <span v-else class="hero-icon hero-icon--empty">{{ c.text.slice(0, 1) }}</span>
-              <div class="hero-meta">
-                <span class="hero-name">{{ c.text }}</span>
-                <span v-if="c.note" class="hero-note">{{ c.note }}</span>
+              <div class="hero-head">
+                <img
+                  v-if="c.iconUrl && !isBroken(c.iconUrl)"
+                  class="hero-icon"
+                  :src="c.iconUrl"
+                  :alt="c.text"
+                  @error="markBroken(c.iconUrl)"
+                />
+                <span v-else class="hero-icon hero-icon--empty">{{ c.text.slice(0, 1) }}</span>
+                <div class="hero-meta">
+                  <span class="hero-name" :title="c.text">{{ c.text }}</span>
+                  <span v-if="c.tag" class="hero-note" :title="c.tag">{{ c.tag }}</span>
+                </div>
               </div>
+              <p v-if="c.reason" class="hero-reason" :title="c.reason">{{ c.reason }}</p>
             </div>
           </div>
           <span v-else class="box-empty">—</span>
         </section>
       </div>
 
-      <!-- 核心天赋速查 -->
-      <section v-if="runeItems.length > 0" class="sub-box">
+      <!-- 核心天赋速查（按主系 / 副系 / 属性碎片分组展示） -->
+      <section v-if="runeGroups.length > 0" class="sub-box">
         <div class="box-title hx-label">核心基石天赋</div>
-        <div class="rune-chips">
-          <span
-            v-for="(rune, idx) in runeItems"
-            :key="`r-${idx}`"
-            class="rune-chip"
-            :class="{ 'is-keystone': idx === 0 }"
-          >
-            {{ rune }}
-          </span>
+        <div class="rune-groups">
+          <div v-for="(group, gIdx) in runeGroups" :key="`rg-${gIdx}`" class="rune-group">
+            <span
+              v-if="group.label"
+              class="rune-group-label"
+              :class="{ 'is-primary': group.isPrimary }"
+            >
+              {{ group.label }}
+            </span>
+            <div class="rune-chips">
+              <span
+                v-for="(rune, rIdx) in group.runes"
+                :key="`r-${gIdx}-${rIdx}`"
+                class="rune-chip"
+                :class="{ 'is-keystone': group.isPrimary && rIdx === 0 }"
+              >
+                {{ rune }}
+              </span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -274,27 +291,22 @@ import type {
 import {
   buildChampionIndex,
   buildItemIndex,
-  matchChampion,
+  extractChampionEntries,
   matchItem,
   parseRecommendation,
+  parseRuneGroups,
   type ChampionIndex,
   type ItemIndex,
-  type RecommendationSection
+  type RecommendationSection,
+  type RuneGroup
 } from '../../../../shared/recommendation';
+import { champSelectRoleLabel } from '../../../../shared/gameLabels';
 import { lcuIconUrl } from '../../../../shared/icons';
 import { useBrokenIcons } from '../../composables/useBrokenIcons';
 
 const props = defineProps<{
   champSelect: ChampSelectSession | null;
 }>();
-
-const ROLE_LABELS: Record<string, string> = {
-  TOP: '上单',
-  JUNGLE: '打野',
-  MIDDLE: '中单',
-  BOTTOM: '射手',
-  SUPPORT: '辅助'
-};
 
 const VIP_SOURCE_LABELS: Record<string, string> = {
   MANUAL: '管理员授予特权',
@@ -305,7 +317,8 @@ const VIP_SOURCE_LABELS: Record<string, string> = {
 
 interface ChampionEntry {
   text: string;
-  note: string;
+  tag: string;
+  reason: string;
   iconUrl: string | null;
 }
 
@@ -406,10 +419,9 @@ const visibleError = computed<string | null>(() => {
   return state.value.error;
 });
 
-const myRoleLabel = computed<string>(() => {
-  const role = props.champSelect?.myRole?.toUpperCase() ?? '';
-  return ROLE_LABELS[role] ?? props.champSelect?.myRole ?? '';
-});
+const myRoleLabel = computed<string>(() =>
+  champSelectRoleLabel(props.champSelect?.myRole ?? '')
+);
 
 const pickProgressText = computed<string>(() => {
   const cs = props.champSelect;
@@ -453,28 +465,23 @@ function sectionByKeyword(keyword: string): RecommendationSection | null {
 }
 
 function toChampionEntries(section: RecommendationSection | null): ChampionEntry[] {
-  if (!section) return [];
-  const rawLines = section.items.length > 0 ? section.items : section.text ? [section.text] : [];
-  return splitTokens(rawLines)
-    .slice(0, 4)
-    .map((raw) => {
-      const hit = matchChampion(raw, championIndex.value);
-      return {
-        text: hit ? hit.name : raw,
-        note: hit ? hit.note : '',
-        iconUrl: hit ? lcuIconUrl('champion', hit.id) : null
-      };
-    });
+  return extractChampionEntries(section, championIndex.value, 4).map((entry) => {
+    const isShortTag = Boolean(entry.note) && entry.note.length <= 8 && !/[，,。；;]/.test(entry.note);
+    return {
+      text: entry.name,
+      tag: isShortTag ? entry.note : '',
+      reason: isShortTag ? '' : entry.note,
+      iconUrl: entry.championId ? lcuIconUrl('champion', entry.championId) : null
+    };
+  });
 }
 
 const primaryChamps = computed<ChampionEntry[]>(() => toChampionEntries(sectionByKeyword('主推英雄')));
 const backupChamps = computed<ChampionEntry[]>(() => toChampionEntries(sectionByKeyword('备选英雄')));
 
-const runeItems = computed<string[]>(() => {
+const runeGroups = computed<RuneGroup[]>(() => {
   const sec = sectionByKeyword('核心天赋') ?? sectionByKeyword('天赋');
-  if (!sec) return [];
-  const rawLines = sec.items.length > 0 ? sec.items : sec.text ? sec.text.split(/\r?\n/) : [];
-  return splitTokens(rawLines).slice(0, 6);
+  return parseRuneGroups(sec);
 });
 
 const buildItems = computed<BuildEntry[]>(() => {
@@ -971,10 +978,22 @@ onBeforeUnmount(() => {
 .hero-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .hero-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.hero-item + .hero-item {
+  padding-top: 7px;
+  border-top: 1px solid var(--hx-line);
+}
+
+.hero-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1029,6 +1048,18 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.hero-reason {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--hx-text-dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
 .box-empty {
   font-size: 12px;
   color: var(--hx-text-faint);
@@ -1043,16 +1074,48 @@ onBeforeUnmount(() => {
   gap: 7px;
 }
 
-/* 天赋芯片 */
+/* 天赋分组与芯片 */
+.rune-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rune-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.rune-group-label {
+  flex-shrink: 0;
+  min-width: 62px;
+  padding: 2px 6px;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--hx-text-dim);
+  background: var(--hx-panel-3);
+  border: 1px solid var(--hx-line);
+}
+
+.rune-group-label.is-primary {
+  color: var(--hx-gold-bright);
+  border-color: var(--hx-line-strong);
+  background: var(--hx-tint-gold-faint);
+}
+
 .rune-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+  min-width: 0;
 }
 
 .rune-chip {
-  padding: 2px 8px;
+  padding: 2px 7px;
   font-size: 11px;
+  line-height: 16px;
   color: var(--hx-text-regular);
   background: var(--hx-inset);
   border: 1px solid var(--hx-line);
@@ -1062,6 +1125,7 @@ onBeforeUnmount(() => {
   color: var(--hx-gold-bright);
   border-color: var(--hx-gold);
   background: var(--hx-tint-gold-faint);
+  font-weight: 600;
 }
 
 /* 6 件核心装备图标流 */
