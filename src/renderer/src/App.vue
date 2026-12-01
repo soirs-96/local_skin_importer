@@ -10,6 +10,7 @@
         <span class="brand-text">LOL 皮肤助手</span>
       </span>
       <span class="spacer" />
+      <el-button size="small" text class="hx-gold" @click="openContact">联系我们</el-button>
       <el-button size="small" text class="hx-gold" :title="themeTitle" @click="toggleTheme">
         <span class="hx-diamond" />
         <span>{{ mode === 'dark' ? '日间' : '夜间' }}</span>
@@ -62,6 +63,7 @@
               对局浮窗
             </el-button>
             <el-button size="small" text class="hx-gold" @click="openConsole">开发日志</el-button>
+            <el-button size="small" text class="hx-gold" @click="openContact">联系我们</el-button>
             <el-button
               v-if="loggedIn"
               size="small"
@@ -81,6 +83,7 @@
       </main>
     </div>
 
+    <ContactGroupDialog v-model="contactVisible" />
     <DevConsole />
     <DevPanel />
   </div>
@@ -90,6 +93,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
+import ContactGroupDialog from './components/ContactGroupDialog.vue';
 import DevConsole from './components/DevConsole.vue';
 import DevPanel from './components/DevPanel.vue';
 import { useAuthStore } from './stores/auth';
@@ -126,6 +130,11 @@ const isStandalone = computed<boolean>(
 const isLogin = computed<boolean>(() => route.path === '/login');
 
 const lcu = ref<LcuStatus | null>(null);
+const contactVisible = ref<boolean>(false);
+
+function openContact(): void {
+  contactVisible.value = true;
+}
 
 /** 客户端状态只做浅检测 —— 挂在界面上顺手查一下,不扫盘。 */
 async function refreshLcu(): Promise<void> {
