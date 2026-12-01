@@ -306,30 +306,78 @@ function resolveBottomRole(role: string, evidence?: PositionEvidence): 'ADC' | '
 }
 
 /**
+ * 从 Riot / 腾讯 Ledge 的官方位置字段(`teamPosition` / `positionAssignedByMatchmaking` /
+ * `individualPosition`)认出位置。
+ *
+ * 这是最权威的位置来源(每队严格 1 上 1 野 1 中 1 下 1 辅),已经把下路拆成
+ * `BOTTOM`(射手)和 `UTILITY`(辅助),不会像 legacy `lane` / `role` 那样受游走、
+ * 崩盘或补刀异常干扰。
+ */
+export function positionFromTeamPosition(teamPosition: string): PositionKey {
+  const key = (teamPosition ?? '').trim().toUpperCase();
+  if (key === 'TOP') return 'TOP';
+  if (key === 'JUNGLE') return 'JUNGLE';
+  if (key === 'MIDDLE' || key === 'MID') return 'MID';
+  if (key === 'BOTTOM' || key === 'BOT' || key === 'ADC') return 'ADC';
+  if (key === 'UTILITY' || key === 'SUPPORT') return 'SUPPORT';
+  return 'UNKNOWN';
+}
+
+/**
+ * 从 S16 角色任务完成后的专属槽位物品(`roleBoundItem`)反推位置。
+ *
+ * S16 赛季里:
+ *   - 辅助完成「辅助任务」后,专属槽位放的是「控制守卫」(2055);
+ *   - 下路射手完成「下路任务」后,鞋子会移入第 7 格专属槽位(`明朗之靴`/`狂战士胫甲`/…)。
+ *
+ * 当数据源只给了 `roleBoundItem` 而没有 `teamPosition`(例如国服 LCU match-history)时,
+ * 靠这两类专属槽位物品可以准确识别辅助与射手,避免回退到会写错的 legacy `lane`/`role`。
+ */
+export function positionFromRoleBoundSlot(itemName: string): PositionKey {
+  const name = (itemName ?? '').trim();
+  if (!name) return 'UNKNOWN';
+  const lower = name.toLowerCase();
+  if (name.includes('控制守卫') || lower.includes('control ward')) return 'SUPPORT';
+  if (
+    name.includes('之靴') ||
+    name.includes('胫甲') ||
+    name.includes('铁板靴') ||
+    /(?:boots|greaves|treads|steelcaps|soles|lucidity|swiftness|sorcerer's shoes)/i.test(lower)
+  ) {
+    return 'ADC';
+  }
+  return 'UNKNOWN';
+}
+
+/**
  * 定这个人在打什么位置。
  *
- * 三个来源,按可靠程度排:
+ * 按可靠程度排:
  *
- * 1. **角色任务道具**(最优先)—— 客户端派的那个任务,名字里写着位置,不会错。
- * 2. **定位(role)** —— SUPPORT = 辅助,CARRY / DUO = 射手。定位比分路准:
+ * 1. **官方分路(`teamPosition`)**(最权威)—— Riot / 腾讯 Ledge 直接给出
+ *    `TOP` / `JUNGLE` / `MIDDLE` / `BOTTOM` / `UTILITY`,已经区分射手与辅助。
+ * 2. **角色任务道具(`roleBoundItemName`)** —— 未完成时名字里直接写着位置
+ *    (`打野任务` / `上路任务` / `辅助任务` …),S16 完成后专属槽位里
+ *    `控制守卫`=辅助、鞋子=射手。
+ * 3. **定位(role)** —— SUPPORT = 辅助,CARRY / DUO = 射手。定位比分路准:
  *    实测射手那局 `lane` 写的是 TOP、`role` 写的是 DUO,按 lane 判就错了。
- * 3. **分路(lane)** —— 认得出来就用它。
- * 4. 都认不出来 —— `UNKNOWN`。**不猜。**
+ * 4. **分路(lane)** —— 认得出来就用它。
+ * 5. 都认不出来 —— `UNKNOWN`。**不猜。**
  *
  * 大乱斗一律 `UNKNOWN` —— 那边的 `lane` 和 `role` 都是乱的。
- *
- * **唯一的例外是下路**:「下路任务」说的是分路,下路站着射手和辅助两个人,
- * 所以它给出 ADC 之后还要再分一次 —— 先看数据(补刀少、助攻多的是辅助),
- * 再看定位(实测踩到过:辅助那局被判成了射手)。
  */
 export function resolvePosition(
   mapId: number,
   lane: string,
   role: string,
   roleBoundItemName = '',
-  evidence?: PositionEvidence
+  evidence?: PositionEvidence,
+  teamPosition = ''
 ): PositionKey {
   if (mapId !== SUMMONERS_RIFT_MAP_ID) return 'UNKNOWN';
+
+  const official = positionFromTeamPosition(teamPosition);
+  if (official !== 'UNKNOWN') return official;
 
   const quest = positionFromRoleQuest(roleBoundItemName);
   const r = role.toUpperCase();
@@ -339,6 +387,9 @@ export function resolvePosition(
     if (quest !== 'ADC') return quest;
     return resolveBottomRole(r, evidence);
   }
+
+  const boundSlot = positionFromRoleBoundSlot(roleBoundItemName);
+  if (boundSlot !== 'UNKNOWN') return boundSlot;
 
   if (r === 'SUPPORT') return 'SUPPORT';
   if (r === 'CARRY' || r === 'DUO') return resolveBottomRole(r, evidence);
@@ -366,10 +417,11 @@ export function positionLabel(
   lane: string,
   role: string,
   roleBoundItemName = '',
-  evidence?: PositionEvidence
+  evidence?: PositionEvidence,
+  teamPosition = ''
 ): string {
   if (mapId !== SUMMONERS_RIFT_MAP_ID) return '';
-  const position = resolvePosition(mapId, lane, role, roleBoundItemName, evidence);
+  const position = resolvePosition(mapId, lane, role, roleBoundItemName, evidence, teamPosition);
   if (position === 'UNKNOWN') return '';
   return POSITION_LABELS[position];
 }

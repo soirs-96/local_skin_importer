@@ -198,6 +198,21 @@ function roleBoundItemName(
   return staticData.items.get(id)?.name ?? '';
 }
 
+/**
+ * 提取官方队伍位置(`teamPosition` → `positionAssignedByMatchmaking` → `individualPosition`)。
+ *
+ * 腾讯 Ledge 的平铺 participant 里自带 Riot Match-v5 官方位置字段,比老版
+ * `lane` / `role` 准得多(且不依赖未完成的 `roleBoundItem` 任务名)。
+ * 过滤掉 `NONE` / `INVALID`,拿不到就返回空串交由下游兜底。
+ */
+function pickTeamPosition(participant: Record<string, unknown>): string {
+  for (const key of ['teamPosition', 'positionAssignedByMatchmaking', 'individualPosition']) {
+    const value = str(participant[key]).trim().toUpperCase();
+    if (value && value !== 'NONE' && value !== 'INVALID') return value;
+  }
+  return '';
+}
+
 /** 找出目标玩家在这一局里的那一条。 */
 function findParticipant(
   participants: Record<string, unknown>[],
@@ -245,6 +260,7 @@ function buildPeers(
       minionKills: num(p.totalMinionsKilled),
       lane: str(p.lane),
       role: str(p.role),
+      teamPosition: pickTeamPosition(p),
       roleBoundItemName: roleBoundItemName(p, staticData)
     };
   });
@@ -307,6 +323,7 @@ export function parseLedgeGame(
     win: me.win === true,
     lane: str(me.lane),
     role: str(me.role),
+    teamPosition: pickTeamPosition(me),
     roleBoundItemName: roleBoundItemName(me, staticData),
     goldEarned: num(me.goldEarned),
     damageToChampions: num(me.totalDamageDealtToChampions),

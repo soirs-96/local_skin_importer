@@ -55,6 +55,14 @@
             {{ ownedSummary }}
           </span>
         </div>
+        <button
+          type="button"
+          class="guide-jump-btn"
+          title="前往英雄攻略一键配符文与出装"
+          @click="emit('go-guide', snapshot.championId)"
+        >
+          去配符文/出装 ›
+        </button>
       </div>
 
       <div v-if="autoEquippedName" class="notice notice--blue">
@@ -190,6 +198,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:prefs', next: SkinPickerPrefs): void;
   (e: 'refresh'): void;
+  (e: 'go-guide', championId: number): void;
 }>();
 
 const champIconBroken = ref(false);
@@ -412,6 +421,25 @@ async function onEquip(item: SkinPickerItem): Promise<void> {
 .champ-sub {
   font-size: 11px;
   color: var(--hx-text-faint);
+}
+
+.guide-jump-btn {
+  margin-left: auto;
+  padding: 5px 9px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: #061820;
+  background: linear-gradient(90deg, #22d3ee, #06b6d4);
+  border: none;
+  border-radius: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.guide-jump-btn:hover {
+  filter: brightness(1.1);
 }
 
 .notice {

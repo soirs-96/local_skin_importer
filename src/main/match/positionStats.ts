@@ -97,7 +97,8 @@ export function summarizePositions(
         deaths: match.deaths,
         minionKills: match.minionKills,
         gameMaxMinionKills: match.gameMaxMinionKills
-      }
+      },
+      match.teamPosition
     );
     const code = toPositionCode(key);
     if (!code) continue;

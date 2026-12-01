@@ -23,6 +23,14 @@ import {
   getRecommendationState,
   requestRecommendation
 } from './match/recommendationService';
+import {
+  applyRunePageToLcu,
+  applySummonerSpellsToLcu,
+  getChampionGuide,
+  getGuideChampionList,
+  getRuneCatalog
+} from './match/championGuide';
+import type { ApplyRunePagePayload, ApplySpellsPayload } from '../shared/championGuide';
 import { clearLlmApiKey, getLlmStatus, saveLlmApiKey } from './llm';
 import { autoAcceptService } from './match/autoAccept';
 import { fetchMatchProfile } from './match/positionStats';
@@ -669,6 +677,30 @@ export function registerIpcHandlers(): void {
     }
     return requestRecommendation(snapshot.champSelect, snapshot.champSelect.myRole);
   });
+
+  // ---- OP.GG 风格英雄攻略（腾讯官方 CDN + LCU 一键符文/技能） ---------------
+
+  ipcMain.handle('guide:get-champions', async () => getGuideChampionList());
+
+  ipcMain.handle('guide:get-rune-catalog', async () => getRuneCatalog());
+
+  ipcMain.handle(
+    'guide:get-champion',
+    async (_event, payload: { championId: number; preferredRole?: string; isAram?: boolean }) => {
+      if (!payload || typeof payload.championId !== 'number') {
+        throw new Error('invalid championId');
+      }
+      return getChampionGuide(payload.championId, payload.preferredRole, payload.isAram === true);
+    }
+  );
+
+  ipcMain.handle('guide:apply-runes', async (_event, payload: ApplyRunePagePayload) =>
+    applyRunePageToLcu(payload)
+  );
+
+  ipcMain.handle('guide:apply-spells', async (_event, payload: ApplySpellsPayload) =>
+    applySummonerSpellsToLcu(payload)
+  );
 
   // ---- 局末结算 ------------------------------------------------------------
 

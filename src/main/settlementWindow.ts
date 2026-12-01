@@ -22,10 +22,10 @@ import {
  * - Mini 悬浮球模式:支持一键折叠为 56×56 边缘贴靠圆球,点击或触发选人锁定/局末结算自动恢复 460×620 卡片。
  */
 
-export const SETTLEMENT_WINDOW_WIDTH = 460;
-export const SETTLEMENT_WINDOW_HEIGHT = 620;
-export const SETTLEMENT_WINDOW_MIN_WIDTH = 400;
-export const SETTLEMENT_WINDOW_MIN_HEIGHT = 460;
+export const SETTLEMENT_WINDOW_WIDTH = 520;
+export const SETTLEMENT_WINDOW_HEIGHT = 660;
+export const SETTLEMENT_WINDOW_MIN_WIDTH = 440;
+export const SETTLEMENT_WINDOW_MIN_HEIGHT = 480;
 export const SETTLEMENT_WINDOW_MARGIN = 24;
 export const MINI_ORB_SIZE = 56;
 export const MINI_ORB_EDGE_MARGIN = 12;

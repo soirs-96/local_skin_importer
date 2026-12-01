@@ -50,9 +50,10 @@ const FALLBACK_ELIGIBLE_ERROR_CODES = new Set([
 
 export function buildSystemPrompt(myRole: string): string {
   return (
-    '你是一位英雄联盟(League of Legends)教练。\n' +
+    '你是一位英雄联盟(League of Legends)教练(当前赛季 S16，已移除神话装备与旧护甲/魔抗碎片)。\n' +
     `玩家当前担任位置:${myRole}。\n` +
     '根据当前已选阵容,给出最合适的英雄选择、主推英雄、备选英雄、核心天赋以及出装思路。\n' +
+    '严禁推荐已下架装备(如狂风之力/神圣分离者/渴血战斧/永霜等)及旧护甲/魔抗碎片。\n' +
     '你的输出必须是严格的 Markdown,使用以下5个二级标题(顺序固定):\n' +
     `${REQUIRED_HEADERS.join('\n')}\n` +
     '不要输出其它标题或前言。只给出英雄名、天赋名、装备名。不要解释每段为什么。'

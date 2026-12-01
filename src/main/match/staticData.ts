@@ -379,7 +379,10 @@ export function parseLcuItems(raw: unknown): Map<number, ItemInfo> {
     if (!isRecord(entry)) continue;
     const id = num(entry.id);
     if (!id) continue;
-    out.set(id, { name: str(entry.name), iconUrl: lcuIconUrl('item', id) });
+    const name = str(entry.name);
+    // 跳过客户端里已下架但保留旧 ID 的装备(如 S13 神话「狂风之力」)，角色任务道具例外
+    if (entry.inStore === false && !isRoleQuestItem(name)) continue;
+    out.set(id, { name, iconUrl: lcuIconUrl('item', id) });
   }
   return out;
 }

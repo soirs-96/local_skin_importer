@@ -1,5 +1,42 @@
 <template>
   <div class="ai-panel">
+    <!-- 子视图切换条：AI 选人（BP 阵容分析）| 英雄攻略（OP.GG 真实当前版本数据） -->
+    <div class="subview-bar">
+      <div class="subview-tabs">
+        <button
+          type="button"
+          class="subview-btn"
+          :class="{ 'is-active': subView === 'ai' }"
+          @click="subView = 'ai'"
+        >
+          <span>AI 选人</span>
+        </button>
+        <button
+          type="button"
+          class="subview-btn"
+          :class="{ 'is-active': subView === 'guide' }"
+          @click="subView = 'guide'"
+        >
+          <span>英雄攻略</span>
+          <span class="subview-tag">真实数据</span>
+        </button>
+      </div>
+      <span v-if="liveChampBadge" class="live-champ-hint" @click="openLiveHeroGuide">
+        当前：{{ liveChampBadge }}
+      </span>
+    </div>
+
+    <!-- 子视图 B：OP.GG 风格英雄攻略（真实版本符文 / 加点 / 出装 / 克制 + 一键写入客户端） -->
+    <ChampionGuidePanel
+      v-if="subView === 'guide'"
+      :champion-id="guideChampionId"
+      :preferred-role="champSelect?.myRole"
+      :in-champ-select="Boolean(champSelect)"
+      :is-aram="isLikelyAram"
+    />
+
+    <!-- 子视图 A：AI 阵容选人 + 对局思路 -->
+    <template v-else>
     <!-- 顶部状态栏：VIP 身份 / 配额徽标 + 生成/刷新按钮 -->
     <div class="top-bar">
       <div class="top-main">
@@ -128,12 +165,19 @@
 
     <!-- 推荐内容区 -->
     <template v-if="parsed">
-      <!-- 双卡片对比：主推英雄 vs 备选英雄 -->
+      <!-- 双卡片对比：主推英雄 vs 备选英雄（点击任意英雄直跳真实攻略页） -->
       <div v-if="primaryChamps.length > 0 || backupChamps.length > 0" class="hero-compare">
         <section class="hero-box hero-box--primary">
           <div class="box-title hx-label">主推英雄</div>
           <div v-if="primaryChamps.length > 0" class="hero-list">
-            <div v-for="(c, idx) in primaryChamps" :key="`p-${idx}`" class="hero-item">
+            <div
+              v-for="(c, idx) in primaryChamps"
+              :key="`p-${idx}`"
+              class="hero-item"
+              :class="{ 'is-clickable': c.championId > 0 }"
+              :title="c.championId > 0 ? `点击查看 ${c.text} 当前版本真实符文与出装` : c.text"
+              @click="c.championId > 0 && openHeroGuide(c.championId)"
+            >
               <div class="hero-head">
                 <img
                   v-if="c.iconUrl && !isBroken(c.iconUrl)"
@@ -147,6 +191,7 @@
                   <span class="hero-name" :title="c.text">{{ c.text }}</span>
                   <span v-if="c.tag" class="hero-note" :title="c.tag">{{ c.tag }}</span>
                 </div>
+                <span v-if="c.championId > 0" class="hero-guide-link">攻略 ›</span>
               </div>
               <p v-if="c.reason" class="hero-reason" :title="c.reason">{{ c.reason }}</p>
             </div>
@@ -157,7 +202,14 @@
         <section class="hero-box hero-box--backup">
           <div class="box-title hx-label">备选英雄</div>
           <div v-if="backupChamps.length > 0" class="hero-list">
-            <div v-for="(c, idx) in backupChamps" :key="`b-${idx}`" class="hero-item">
+            <div
+              v-for="(c, idx) in backupChamps"
+              :key="`b-${idx}`"
+              class="hero-item"
+              :class="{ 'is-clickable': c.championId > 0 }"
+              :title="c.championId > 0 ? `点击查看 ${c.text} 当前版本真实符文与出装` : c.text"
+              @click="c.championId > 0 && openHeroGuide(c.championId)"
+            >
               <div class="hero-head">
                 <img
                   v-if="c.iconUrl && !isBroken(c.iconUrl)"
@@ -171,6 +223,7 @@
                   <span class="hero-name" :title="c.text">{{ c.text }}</span>
                   <span v-if="c.tag" class="hero-note" :title="c.tag">{{ c.tag }}</span>
                 </div>
+                <span v-if="c.championId > 0" class="hero-guide-link">攻略 ›</span>
               </div>
               <p v-if="c.reason" class="hero-reason" :title="c.reason">{{ c.reason }}</p>
             </div>
@@ -179,58 +232,11 @@
         </section>
       </div>
 
-      <!-- 核心天赋速查（按主系 / 副系 / 属性碎片分组展示） -->
-      <section v-if="runeGroups.length > 0" class="sub-box">
-        <div class="box-title hx-label">核心基石天赋</div>
-        <div class="rune-groups">
-          <div v-for="(group, gIdx) in runeGroups" :key="`rg-${gIdx}`" class="rune-group">
-            <span
-              v-if="group.label"
-              class="rune-group-label"
-              :class="{ 'is-primary': group.isPrimary }"
-            >
-              {{ group.label }}
-            </span>
-            <div class="rune-chips">
-              <span
-                v-for="(rune, rIdx) in group.runes"
-                :key="`r-${gIdx}-${rIdx}`"
-                class="rune-chip"
-                :class="{ 'is-keystone': group.isPrimary && rIdx === 0 }"
-              >
-                {{ rune }}
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
+      <div v-if="primaryChamps.length > 0 || backupChamps.length > 0" class="guide-tip-bar">
+        <span>点击上方任意英雄卡片，直接切到「英雄攻略」查看当前版本真实符文、加点、出装并一键应用。</span>
+      </div>
 
-      <!-- 6 件核心装备图标流 -->
-      <section v-if="buildItems.length > 0" class="sub-box">
-        <div class="box-title hx-label">核心出装（{{ buildItems.length }} 件）</div>
-        <div class="item-strip">
-          <div
-            v-for="(item, idx) in buildItems"
-            :key="`i-${idx}`"
-            class="build-slot"
-            :title="item.label"
-          >
-            <div class="slot-frame">
-              <img
-                v-if="item.iconUrl && !isBroken(item.iconUrl)"
-                class="slot-icon"
-                :src="item.iconUrl"
-                :alt="item.name"
-                @error="markBroken(item.iconUrl)"
-              />
-              <span v-else class="slot-fallback">{{ item.name.slice(0, 2) }}</span>
-            </div>
-            <span class="slot-name">{{ item.name }}</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- 精简 3 行对局思路说明 -->
+      <!-- 精简对局思路说明 -->
       <section v-if="strategyText" class="sub-box">
         <div class="box-head">
           <span class="box-title hx-label">对局思路</span>
@@ -270,18 +276,20 @@
         {{
           champSelect
             ? myRoleLabel
-              ? '点击右上角「生成推荐」，官方 AI 网关将按当前双方阵容零配置给出主推/备选英雄、核心天赋与 6 件出装。'
-              : '等待客户端分配位置后即可生成针对性推荐。'
-            : '进入选人阶段未锁定英雄时，浮窗会自动切到这里为你提供官方阵容建议。'
+              ? '点击右上角「生成推荐」，官方 AI 将结合当前双方阵容给出主推/备选英雄与对局思路；悬停英雄或切到「英雄攻略」可看当前版本真实符文与出装。'
+              : '等待客户端分配位置后即可生成针对性推荐；也可直接切到「英雄攻略」搜英雄配符文。'
+            : '进入选人阶段自动为你提供阵容建议；平时也可点上方「英雄攻略」随时查任意英雄当前版本出装与符文。'
         }}
       </p>
     </div>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
+import ChampionGuidePanel from './ChampionGuidePanel.vue';
 import type {
   AiStatus,
   ChampSelectSession,
@@ -290,15 +298,10 @@ import type {
 } from '../../../../shared/match';
 import {
   buildChampionIndex,
-  buildItemIndex,
   extractChampionEntries,
-  matchItem,
   parseRecommendation,
-  parseRuneGroups,
   type ChampionIndex,
-  type ItemIndex,
-  type RecommendationSection,
-  type RuneGroup
+  type RecommendationSection
 } from '../../../../shared/recommendation';
 import { champSelectRoleLabel } from '../../../../shared/gameLabels';
 import { lcuIconUrl } from '../../../../shared/icons';
@@ -306,6 +309,10 @@ import { useBrokenIcons } from '../../composables/useBrokenIcons';
 
 const props = defineProps<{
   champSelect: ChampSelectSession | null;
+  /** 从「选皮推荐」等外部跳转进来时指定聚焦的英雄 ID */
+  guideFocusChampionId?: number;
+  /** 递增序号，确保同一英雄二次点击跳转也能强制切回「英雄攻略」 */
+  guideFocusSeq?: number;
 }>();
 
 const VIP_SOURCE_LABELS: Record<string, string> = {
@@ -316,17 +323,66 @@ const VIP_SOURCE_LABELS: Record<string, string> = {
 };
 
 interface ChampionEntry {
+  championId: number;
   text: string;
   tag: string;
   reason: string;
   iconUrl: string | null;
 }
 
-interface BuildEntry {
-  name: string;
-  label: string;
-  iconUrl: string | null;
+const subView = ref<'ai' | 'guide'>(
+  (props.guideFocusChampionId ?? 0) > 0 || (props.champSelect?.myChampionId ?? 0) > 0 ? 'guide' : 'ai'
+);
+const guideChampionId = ref<number>(
+  (props.guideFocusChampionId ?? 0) > 0
+    ? Number(props.guideFocusChampionId)
+    : (props.champSelect?.myChampionId ?? 0)
+);
+
+const isLikelyAram = computed<boolean>(() => {
+  const cs = props.champSelect;
+  if (!cs) return false;
+  return !cs.myRole && cs.myChampionLocked && cs.bannedChampions.length === 0;
+});
+
+const liveChampBadge = computed<string>(() => {
+  const cs = props.champSelect;
+  if (!cs || cs.myChampionId <= 0) return '';
+  const me = cs.myTeam.find((m) => m.cellId === cs.myCellId) ?? cs.myTeam.find((m) => m.championId === cs.myChampionId);
+  return me?.championName || `#${cs.myChampionId}`;
+});
+
+function openHeroGuide(championId: number): void {
+  if (championId <= 0) return;
+  guideChampionId.value = championId;
+  subView.value = 'guide';
 }
+
+function openLiveHeroGuide(): void {
+  const id = props.champSelect?.myChampionId ?? 0;
+  if (id > 0) openHeroGuide(id);
+}
+
+watch(
+  () => props.champSelect?.myChampionId ?? 0,
+  (nextId, prevId) => {
+    if (nextId > 0 && nextId !== prevId) {
+      guideChampionId.value = nextId;
+      subView.value = 'guide';
+    }
+  }
+);
+
+watch(
+  () => props.guideFocusSeq,
+  () => {
+    const id = props.guideFocusChampionId ?? props.champSelect?.myChampionId ?? 0;
+    if (id > 0) {
+      guideChampionId.value = id;
+      subView.value = 'guide';
+    }
+  }
+);
 
 const state = ref<RecommendationState | null>(null);
 const busy = ref<boolean>(false);
@@ -335,7 +391,6 @@ const statusLoaded = ref<boolean>(false);
 const statusError = ref<string | null>(null);
 const llmStatus = ref<LlmStatus | null>(null);
 const championIndex = ref<ChampionIndex>(new Map());
-const itemIndex = ref<ItemIndex>(new Map());
 const strategyExpanded = ref<boolean>(false);
 const { isBroken, markBroken } = useBrokenIcons();
 
@@ -453,13 +508,6 @@ const parsed = computed(() =>
   state.value?.markdown ? parseRecommendation(state.value.markdown) : null
 );
 
-function splitTokens(lines: string[]): string[] {
-  return lines
-    .flatMap((line) => line.split(/[、,，→>+\/|]/))
-    .map((part) => part.replace(/^\d+[.)、]\s*/, '').trim())
-    .filter(Boolean);
-}
-
 function sectionByKeyword(keyword: string): RecommendationSection | null {
   return parsed.value?.sections.find((s) => s.title.includes(keyword)) ?? null;
 }
@@ -468,6 +516,7 @@ function toChampionEntries(section: RecommendationSection | null): ChampionEntry
   return extractChampionEntries(section, championIndex.value, 4).map((entry) => {
     const isShortTag = Boolean(entry.note) && entry.note.length <= 8 && !/[，,。；;]/.test(entry.note);
     return {
+      championId: entry.championId ?? 0,
       text: entry.name,
       tag: isShortTag ? entry.note : '',
       reason: isShortTag ? '' : entry.note,
@@ -478,34 +527,6 @@ function toChampionEntries(section: RecommendationSection | null): ChampionEntry
 
 const primaryChamps = computed<ChampionEntry[]>(() => toChampionEntries(sectionByKeyword('主推英雄')));
 const backupChamps = computed<ChampionEntry[]>(() => toChampionEntries(sectionByKeyword('备选英雄')));
-
-const runeGroups = computed<RuneGroup[]>(() => {
-  const sec = sectionByKeyword('核心天赋') ?? sectionByKeyword('天赋');
-  return parseRuneGroups(sec);
-});
-
-const buildItems = computed<BuildEntry[]>(() => {
-  const sec = sectionByKeyword('出装思路') ?? sectionByKeyword('出装');
-  if (!sec) return [];
-  const rawLines = sec.items.length > 0 ? sec.items : sec.text ? sec.text.split(/\r?\n/) : [];
-  const tokens = splitTokens(rawLines);
-  const seen = new Set<string>();
-  const out: BuildEntry[] = [];
-  for (const raw of tokens) {
-    if (out.length >= 6) break;
-    const hit = matchItem(raw, itemIndex.value);
-    const name = hit ? hit.name : raw.replace(/[（(].*?[）)]/g, '').trim() || raw;
-    const key = hit ? `id:${hit.id}` : `raw:${name}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({
-      name,
-      label: raw,
-      iconUrl: hit ? lcuIconUrl('item', hit.id) : null
-    });
-  }
-  return out;
-});
 
 const strategyText = computed<string>(() => {
   const sec = sectionByKeyword('思路说明') ?? sectionByKeyword('思路');
@@ -609,14 +630,6 @@ onMounted(async () => {
       })
       .catch(() => {
         championIndex.value = new Map();
-      }),
-    window.api
-      .getItemIndex()
-      .then((list) => {
-        itemIndex.value = buildItemIndex(list);
-      })
-      .catch(() => {
-        itemIndex.value = new Map();
       })
   ]);
 });
@@ -632,6 +645,96 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+}
+
+.subview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.subview-tabs {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--hx-inset);
+  border: 1px solid var(--hx-line);
+  gap: 2px;
+}
+
+.subview-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hx-text-dim);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.subview-btn:hover {
+  color: var(--hx-text);
+}
+
+.subview-btn.is-active {
+  color: var(--hx-gold-bright);
+  border-color: var(--hx-line-strong);
+  background: var(--hx-tint-gold-soft);
+}
+
+.subview-tag {
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  color: #061820;
+  background: #22d3ee;
+  border-radius: 2px;
+}
+
+.live-champ-hint {
+  font-size: 11px;
+  color: var(--hx-blue-bright);
+  cursor: pointer;
+  padding: 2px 7px;
+  border: 1px solid var(--hx-tint-blue-mid);
+  background: var(--hx-tint-blue-faint);
+}
+
+.live-champ-hint:hover {
+  color: var(--hx-gold-bright);
+  border-color: var(--hx-gold);
+}
+
+.hero-item.is-clickable {
+  cursor: pointer;
+  padding: 4px 5px;
+  margin: -4px -5px;
+  border-radius: 2px;
+  transition: background 0.12s ease;
+}
+
+.hero-item.is-clickable:hover {
+  background: var(--hx-tint-gold-faint);
+}
+
+.hero-guide-link {
+  margin-left: auto;
+  font-size: 10px;
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.guide-tip-bar {
+  padding: 6px 9px;
+  font-size: 11px;
+  color: var(--hx-text-dim);
+  border: 1px dashed var(--hx-line-strong);
+  background: var(--hx-inset);
 }
 
 .top-bar {

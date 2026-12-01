@@ -401,6 +401,24 @@ export function parseRuneGroups(section: RecommendationSection | null): RuneGrou
   const flatTokens: string[] = [];
 
   for (const chunk of chunks) {
+    // 0. 主系精密-强攻：凯旋、... / 主系（精密）-强攻：凯旋、...（把 `-基石` 拆出来当基石符文）
+    const treeKeystoneMatch = chunk.match(
+      /^(主系|副系)\s*[（(【\[]?\s*([^：:（()）【】\[\]\-—–\s]{1,6})\s*[）)】\]]?\s*[-—–]\s*([^：:]{1,12})\s*[:：]\s*(.+)$/
+    );
+    if (treeKeystoneMatch) {
+      const firstRunes = splitRuneList(treeKeystoneMatch[3]);
+      const restRunes = splitRuneList(treeKeystoneMatch[4]);
+      const runes = [...firstRunes, ...restRunes.filter((r) => !firstRunes.includes(r))];
+      if (runes.length > 0) {
+        grouped.push({
+          label: `${treeKeystoneMatch[1]} · ${treeKeystoneMatch[2]}`,
+          isPrimary: treeKeystoneMatch[1] === '主系',
+          runes
+        });
+      }
+      continue;
+    }
+
     // 1. 主系坚决：余震、... / 主系（坚决）：余震、...
     const treeMatch = chunk.match(
       /^(主系|副系)\s*[（(【\[]?\s*([^：:（()）【】\[\]\s]{1,8})\s*[）)】\]]?\s*[:：]\s*(.+)$/

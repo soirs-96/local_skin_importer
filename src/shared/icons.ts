@@ -15,20 +15,22 @@
 
 export const ICON_SCHEME = 'lcuicon';
 
-export type IconKind = 'champion' | 'item' | 'profile';
+export type IconKind = 'champion' | 'item' | 'profile' | 'perk' | 'spell';
 
-const ICON_KINDS: IconKind[] = ['champion', 'item', 'profile'];
+const ICON_KINDS: IconKind[] = ['champion', 'item', 'profile', 'perk', 'spell'];
 
 /**
  * 客户端资源里的文件后缀。
  *
  * 召唤师头像是 **.jpg**(实测 `/lol-game-data/assets/v1/profile-icons/{id}.jpg`
- * 回 200 image/jpeg,同名的 .png 回 400);英雄和物品是 .png。
+ * 回 200 image/jpeg,同名的 .png 回 400);英雄、物品、符文、召唤师技能是 .png。
  */
 const ICON_EXTENSIONS: Record<IconKind, string> = {
   champion: 'png',
   item: 'png',
-  profile: 'jpg'
+  profile: 'jpg',
+  perk: 'png',
+  spell: 'png'
 };
 
 export interface IconRef {

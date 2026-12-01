@@ -51,6 +51,7 @@ interface MatchGamePayload {
   win: boolean;
   lane: string;
   role: string;
+  teamPosition: string;
   roleBoundItemName: string;
   goldEarned: number;
   damageToChampions: number;
@@ -95,6 +96,7 @@ function toGamePayload(game: PlayerGame): MatchGamePayload {
     win: game.win,
     lane: game.lane,
     role: game.role,
+    teamPosition: game.teamPosition ?? '',
     roleBoundItemName: game.roleBoundItemName ?? '',
     goldEarned: game.goldEarned,
     damageToChampions: game.damageToChampions,

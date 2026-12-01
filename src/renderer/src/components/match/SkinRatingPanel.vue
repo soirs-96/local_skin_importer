@@ -299,7 +299,9 @@ const battleLine = computed<string>(() => {
       view.match.mapId,
       view.match.lane,
       view.match.role,
-      view.match.roleBoundItemName
+      view.match.roleBoundItemName,
+      undefined,
+      view.match.teamPosition
     );
     if (position) parts.push(position);
     parts.push(view.match.win ? '胜利' : '失败');

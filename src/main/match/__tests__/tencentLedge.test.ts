@@ -153,6 +153,32 @@ describe('parseLedgeGame', () => {
     expect(parsed?.roleBoundItemName).toBe('');
   });
 
+  it('提取官方 teamPosition —— 优先 teamPosition,其次 positionAssignedByMatchmaking / individualPosition', () => {
+    const parsed = parseLedgeGame(
+      game([
+        participant({
+          teamPosition: 'UTILITY',
+          individualPosition: 'BOTTOM',
+          lane: 'TOP',
+          role: 'SOLO'
+        }),
+        participant({
+          puuid: OTHER,
+          teamPosition: '',
+          positionAssignedByMatchmaking: 'BOTTOM',
+          individualPosition: 'Invalid',
+          lane: 'JUNGLE',
+          role: 'NONE'
+        })
+      ]),
+      ME,
+      staticData
+    );
+    expect(parsed?.teamPosition).toBe('UTILITY');
+    expect(parsed?.peers[0].teamPosition).toBe('UTILITY');
+    expect(parsed?.peers[1].teamPosition).toBe('BOTTOM');
+  });
+
   it('全场最高补刀带出来 —— 射手和辅助就靠它分', () => {
     const parsed = parseLedgeGame(
       game([participant(), participant({ puuid: OTHER, totalMinionsKilled: 220 })]),

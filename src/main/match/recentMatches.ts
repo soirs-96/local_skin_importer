@@ -169,6 +169,27 @@ function gameMaxMinionKills(participants: Record<string, unknown>[]): number {
   return max;
 }
 
+function pickTeamPosition(
+  participant: Record<string, unknown>,
+  stats: Record<string, unknown>,
+  timeline: Record<string, unknown>
+): string {
+  const candidates = [
+    participant.teamPosition,
+    stats.teamPosition,
+    timeline.teamPosition,
+    participant.positionAssignedByMatchmaking,
+    stats.positionAssignedByMatchmaking,
+    participant.individualPosition,
+    stats.individualPosition
+  ];
+  for (const raw of candidates) {
+    const value = str(raw).trim().toUpperCase();
+    if (value && value !== 'NONE' && value !== 'INVALID') return value;
+  }
+  return '';
+}
+
 export function parseMatchEntry(
   raw: unknown,
   staticData: StaticData,
@@ -208,6 +229,7 @@ export function parseMatchEntry(
     queueType: pickStr(raw, ['queueType', 'gameMetadata.queueType']),
     lane: noneToEmpty(str(timeline.lane) || str(stats.lane)),
     role: noneToEmpty(str(timeline.role) || str(stats.role)),
+    teamPosition: pickTeamPosition(participant, stats, timeline),
     // 角色任务道具:名字里写着位置,是唯一不会写错的位置来源。
     roleBoundItemName: roleBoundItemName(stats, staticData),
     kills,
@@ -315,6 +337,7 @@ export function toMatchScore(match: RecentMatch): MatchScore {
     durationS: match.durationS,
     lane: match.lane,
     role: match.role,
+    teamPosition: match.teamPosition ?? '',
     roleBoundItemName: match.roleBoundItemName ?? '',
     mapId: match.mapId,
     gameMode: match.gameMode,

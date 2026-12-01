@@ -136,6 +136,8 @@ export interface RecentMatch {
   /** 分路:TOP / MIDDLE / BOTTOM / JUNGLE;空串 = 没给。 */
   lane: string;
   role: string;
+  /** 官方队伍位置:TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY;空串 = 没给。 */
+  teamPosition?: string;
   /**
    * 角色任务道具的名字(LCU 的 `stats.roleBoundItem` 查静态数据拿到的)。
    *
@@ -307,6 +309,8 @@ export interface PlayerGame {
   lane: string;
   /** 定位:SOLO / DUO / CARRY / SUPPORT / NONE */
   role: string;
+  /** 官方队伍位置:TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY */
+  teamPosition?: string;
   /**
    * 角色任务道具的名字(「打野任务」/「辅助任务」/「上路任务」…)。
    *
@@ -365,6 +369,8 @@ export interface PlayerPeer {
   lane: string;
   /** 定位:SOLO / DUO / CARRY / SUPPORT / NONE */
   role: string;
+  /** 官方队伍位置:TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY */
+  teamPosition?: string;
   /**
    * 角色任务道具的名字(「打野任务」/「辅助任务」/「上路任务」…)。
    *

@@ -87,6 +87,8 @@ export interface MatchScore {
   lane: string;
   /** 定位(Riot 的 role);空串 = 没给 */
   role: string;
+  /** 官方队伍位置(TOP / JUNGLE / MIDDLE / BOTTOM / UTILITY);空串 = 没给 */
+  teamPosition?: string;
   /** 角色任务道具的名字(名字里写着位置,最准);空串 = 没给 */
   roleBoundItemName: string;
   /** 地图编号;0 = 没给 —— 只有召唤师峡谷(11)才有位置可言 */

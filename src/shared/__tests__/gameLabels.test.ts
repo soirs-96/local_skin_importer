@@ -144,6 +144,21 @@ describe('positionLabel', () => {
   it('定位优先于分路 —— 射手那局 lane 写的是 TOP,得听 role 的', () => {
     expect(positionLabel(11, 'TOP', 'DUO')).toBe('射手');
   });
+
+  it('官方 teamPosition 最权威 —— 即使 lane/role 和任务槽都走偏也能判准', () => {
+    // 实测塞拉斯辅助:完成任务后 roleBoundItem=控制守卫,lane=TOP,role=SOLO,teamPosition=UTILITY
+    expect(positionLabel(11, 'TOP', 'SOLO', '控制守卫', undefined, 'UTILITY')).toBe('辅助');
+    // 实测伊泽瑞尔下路:完成任务后 roleBoundItem=明朗之靴,lane=JUNGLE,role=NONE,teamPosition=BOTTOM
+    expect(positionLabel(11, 'JUNGLE', 'NONE', '明朗之靴', undefined, 'BOTTOM')).toBe('射手');
+    // 大乱斗即便给了 teamPosition 也不显示位置
+    expect(positionLabel(12, 'BOTTOM', 'SUPPORT', '', undefined, 'UTILITY')).toBe('');
+  });
+
+  it('没有 teamPosition 时(如 LCU 战绩),S16 任务完成后的专属槽位物品也能反推辅助与射手', () => {
+    expect(positionLabel(11, 'TOP', 'SOLO', '控制守卫')).toBe('辅助');
+    expect(positionLabel(11, 'JUNGLE', 'NONE', '明朗之靴')).toBe('射手');
+    expect(positionLabel(11, 'JUNGLE', 'NONE', '狂战士胫甲')).toBe('射手');
+  });
 });
 
 describe('下路那两个人(射手 / 辅助)', () => {

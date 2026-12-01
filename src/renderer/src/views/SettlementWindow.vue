@@ -122,6 +122,8 @@
       <AiRecommendPanel
         v-else-if="activeTab === 'ai-recommend'"
         :champ-select="matchSnapshot?.champSelect ?? null"
+        :guide-focus-champion-id="guideFocusChampionId"
+        :guide-focus-seq="guideFocusSeq"
       />
 
       <SkinPickerPanel
@@ -130,6 +132,7 @@
         :prefs="pickerPrefs"
         @update:prefs="(next) => (pickerPrefs = next)"
         @refresh="onRefreshPicker"
+        @go-guide="onGoHeroGuide"
       />
 
       <template v-else>
@@ -192,6 +195,14 @@ const { enabled: autoAcceptEnabled } = useAutoAccept();
 const activeTab = ref<SecondaryWindowTab>('lobby-prep');
 const pinned = ref(true);
 const collapsed = ref(false);
+const guideFocusChampionId = ref<number>(0);
+const guideFocusSeq = ref<number>(0);
+
+function onGoHeroGuide(championId: number): void {
+  guideFocusChampionId.value = championId;
+  guideFocusSeq.value += 1;
+  selectTab('ai-recommend');
+}
 
 // ---- 对局状态(供大厅备战 / AI 推荐 / 加载期战力透视共用) --------------------
 const matchSnapshot = shallowRef<MatchSnapshot | null>(null);

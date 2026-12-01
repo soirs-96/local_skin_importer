@@ -22,6 +22,15 @@ import type {
   SkinRatingStats
 } from '../shared/settlement';
 import type { ChampionIndexEntry, ItemIndexEntry } from '../shared/recommendation';
+import type {
+  ApplyRunePagePayload,
+  ApplyRunePageResult,
+  ApplySpellsPayload,
+  ApplySpellsResult,
+  ChampionGuideResult,
+  GuideChampionOption,
+  RuneCatalog
+} from '../shared/championGuide';
 import type { DevLogLine } from '../shared/dev';
 import type { AutoAcceptState } from '../shared/autoAccept';
 import type {
@@ -108,6 +117,26 @@ export type {
 } from '../shared/lobby';
 
 export type { ChampionIndexEntry, ItemIndexEntry } from '../shared/recommendation';
+export type {
+  ApplyRunePagePayload,
+  ApplyRunePageResult,
+  ApplySpellsPayload,
+  ApplySpellsResult,
+  ChampionGuideResult,
+  GuideChampionOption,
+  GuideItemBuild,
+  GuideItemEntry,
+  GuideLane,
+  GuideLaneData,
+  GuideMatchup,
+  GuideRunePage,
+  GuideSkillOrder,
+  GuideSpellPair,
+  RuneCatalog,
+  RuneTooltipMeta,
+  RuneTreeLayout,
+  SkillKey
+} from '../shared/championGuide';
 
 export type {
   LocalSettlement,
@@ -540,7 +569,25 @@ const api = {
     return () => {
       ipcRenderer.removeListener(MATCH_STATE_CHANNEL, listener);
     };
-  }
+  },
+
+  // ---- OP.GG 风格英雄攻略 ---------------------------------------------------
+  /** 获取全量英雄搜索清单（离线/未开客户端也可用） */
+  getGuideChampions: (): Promise<GuideChampionOption[]> => invoke('guide:get-champions'),
+  /** 获取 5 大符文树结构 + 3×3 属性碎片 + 全部中文提示 */
+  getRuneCatalog: (): Promise<RuneCatalog> => invoke('guide:get-rune-catalog'),
+  /** 获取指定英雄当前版本的完整分路攻略数据 */
+  getChampionGuide: (payload: {
+    championId: number;
+    preferredRole?: string;
+    isAram?: boolean;
+  }): Promise<ChampionGuideResult> => invoke('guide:get-champion', payload),
+  /** 一键将推荐符文页写入 LCU 客户端并设为当前页 */
+  applyGuideRunes: (payload: ApplyRunePagePayload): Promise<ApplyRunePageResult> =>
+    invoke('guide:apply-runes', payload),
+  /** 选人阶段一键更换召唤师技能（保留闪现 D/F 习惯） */
+  applyGuideSpells: (payload: ApplySpellsPayload): Promise<ApplySpellsResult> =>
+    invoke('guide:apply-spells', payload)
 };
 
 contextBridge.exposeInMainWorld('api', api);

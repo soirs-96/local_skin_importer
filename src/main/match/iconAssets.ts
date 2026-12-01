@@ -22,6 +22,7 @@ import { Buffer } from 'node:buffer';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { ICON_SCHEME, iconExtension, parseLcuIconUrl, type IconKind } from '../../shared/icons';
+import { SUMMONER_SPELL_META } from '../../shared/championGuide';
 import { getIconMeta } from './iconMeta';
 import { FALLBACK_PATCH, resolvePatchVersion } from './patchVersion';
 import {
@@ -53,30 +54,37 @@ const LCU_ICON_PATHS: Record<IconKind, string[]> = {
   profile: [
     '/lol-game-data/assets/v1/profile-icons/{id}.jpg',
     '/lol-game-data/assets/v1/profile-icons/{id}.png'
-  ]
+  ],
+  perk: [],
+  spell: []
 };
 
 /**
  * 客户端元数据里带图标路径的字段。
  *
  * 猜路径靠不住 —— 腾讯客户端的 `/lol-game-data/assets/v1/item/{id}.png`
- * 直接回 400。客户端自己的元数据(items.json / champion-summary.json)
+ * 直接回 400。客户端自己的元数据(items.json / champion-summary.json / perks.json / summoner-spells.json)
  * 里带着每个 id 的**真实图标路径**,从那儿读最靠谱。
  */
 const LCU_ICON_METADATA: Partial<Record<IconKind, string>> = {
   champion: '/lol-game-data/assets/v1/champion-summary.json',
-  item: '/lol-game-data/assets/v1/items.json'
+  item: '/lol-game-data/assets/v1/items.json',
+  perk: '/lol-game-data/assets/v1/perks.json',
+  spell: '/lol-game-data/assets/v1/summoner-spells.json'
 };
 
 /** 每个类型优先读哪个字段当图标路径。 */
 const ICON_PATH_FIELDS: Partial<Record<IconKind, string[]>> = {
   champion: ['squarePortraitPath', 'portraitPath'],
-  item: ['iconPath', 'iconLargePath', 'iconSmallPath']
+  item: ['iconPath', 'iconLargePath', 'iconSmallPath'],
+  perk: ['iconPath'],
+  spell: ['iconPath']
 };
 
 const LCU_TIMEOUT_MS = 5_000;
 const DDRAGON_TIMEOUT_MS = 10_000;
 const DDRAGON_CDN_BASE = 'https://ddragon.leagueoflegends.com/cdn';
+const GTIMG_CDN_BASE = 'https://game.gtimg.cn/images/lol/act/img';
 
 /** 同一个图标同时被多个 <img> 请求时的去重表。 */
 const inflight = new Map<string, Promise<Buffer>>();
@@ -193,14 +201,29 @@ async function fetchIcon(kind: IconKind, id: number): Promise<Buffer> {
     return cached;
   }
 
-  // 英雄头像客户端就有,先走本机;物品图标客户端不提供,只能走 DDG;
-  // 召唤师头像只有客户端有(DDG 里没有这个资源),所以只走本机。
-  const order: ('lcu' | 'ddragon')[] =
-    kind === 'item' ? ['ddragon', 'lcu'] : kind === 'profile' ? ['lcu'] : ['lcu', 'ddragon'];
+  // 取图优先级：
+  // - 英雄：客户端本地 → 腾讯国内 CDN → Data Dragon
+  // - 物品/召唤师技能：腾讯国内 CDN（免代理秒开）→ Data Dragon → 客户端
+  // - 符文：腾讯国内 CDN（rune_list.js 给出精准图标 URL）→ 客户端
+  // - 召唤师头像：仅客户端
+  const order: ('lcu' | 'gtimg' | 'ddragon')[] =
+    kind === 'item'
+      ? ['gtimg', 'ddragon', 'lcu']
+      : kind === 'perk'
+        ? ['gtimg', 'lcu']
+        : kind === 'spell'
+          ? ['gtimg', 'lcu', 'ddragon']
+          : kind === 'profile'
+            ? ['lcu']
+            : ['lcu', 'gtimg', 'ddragon'];
 
   for (const source of order) {
     const buffer =
-      source === 'lcu' ? await fetchFromLcu(kind, id) : await fetchFromDdragon(kind, id);
+      source === 'lcu'
+        ? await fetchFromLcu(kind, id)
+        : source === 'gtimg'
+          ? await fetchFromGtimg(kind, id)
+          : await fetchFromDdragon(kind, id);
     if (buffer) {
       const tag = `${kind}:${source}`;
       if (!loggedSources.has(tag)) {
@@ -516,12 +539,35 @@ async function ddragonPatches(): Promise<string[]> {
   return out;
 }
 
-async function fetchFromDdragon(kind: IconKind, id: number): Promise<Buffer | null> {
-  // 召唤师头像 DDG 里没有,别去白跑一趟
-  if (kind === 'profile') return null;
+async function fetchFromGtimg(kind: IconKind, id: number): Promise<Buffer | null> {
+  let url: string | null = null;
+  if (kind === 'item') {
+    url = `${GTIMG_CDN_BASE}/item/${id}.png`;
+  } else if (kind === 'spell') {
+    const key = SUMMONER_SPELL_META[id]?.key;
+    if (key) url = `${GTIMG_CDN_BASE}/spell/${key}.png`;
+  } else if (kind === 'perk') {
+    url = getIconMeta().perkIconUrls.get(id) ?? null;
+  } else if (kind === 'champion') {
+    const alias = getIconMeta().championAliases.get(id);
+    if (alias) url = `${GTIMG_CDN_BASE}/champion/${alias}.png`;
+  }
+  if (!url) return null;
+  return fetchDdragonImage(url);
+}
 
-  // 物品图标按 id 命名(1001.png),英雄图标按英文名命名(Aatrox.png)
-  const file = kind === 'champion' ? getIconMeta().championFiles.get(id) : `${id}.png`;
+async function fetchFromDdragon(kind: IconKind, id: number): Promise<Buffer | null> {
+  // 召唤师头像与符文图标不走 DDG 这条拼路径逻辑
+  if (kind === 'profile' || kind === 'perk') return null;
+
+  const file =
+    kind === 'champion'
+      ? getIconMeta().championFiles.get(id)
+      : kind === 'spell'
+        ? SUMMONER_SPELL_META[id]?.key
+          ? `${SUMMONER_SPELL_META[id].key}.png`
+          : undefined
+        : `${id}.png`;
   if (!file) return null;
 
   for (const patch of await ddragonPatches()) {

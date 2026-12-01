@@ -141,7 +141,7 @@ describe('AiRecommendPanel', () => {
     expect(openMainSkinReview).toHaveBeenCalledOnce();
   });
 
-  it('LCU utility 分路显示为中文「辅助」，且长句推荐和分组天赋清爽渲染', async () => {
+  it('LCU utility 分路显示为中文「辅助」，AI 选人解耦展示英雄与对局思路，且支持点英雄跳攻略', async () => {
     setupWindowApi({
       champions: [
         { id: 89, name: '蕾欧娜' },
@@ -170,7 +170,12 @@ describe('AiRecommendPanel', () => {
 
     const wrapper = mount(AiRecommendPanel, {
       props: { champSelect: { ...champSelect, myRole: 'utility' } },
-      global: { stubs: { 'el-button': { template: '<button><slot /></button>' } } }
+      global: {
+        stubs: {
+          'el-button': { template: '<button><slot /></button>' },
+          ChampionGuidePanel: { template: '<div class="guide-stub" />', props: ['championId'] }
+        }
+      }
     });
     await flushPromises();
 
@@ -183,9 +188,15 @@ describe('AiRecommendPanel', () => {
 
     expect(wrapper.find('.hero-box--primary .hero-reason').text()).toContain('敌方四人中');
     expect(wrapper.find('.hero-box--backup .hero-reason').text()).not.toMatch(/^[:：]/);
-
-    const groupLabels = wrapper.findAll('.rune-group-label').map((n) => n.text());
-    expect(groupLabels).toEqual(['主系 · 坚决', '副系 · 启迪', '属性碎片']);
+    // 已解耦：AI 选人页不再展示 AI 编造的符文与 6 件出装
+    expect(wrapper.find('.rune-group-label').exists()).toBe(false);
+    expect(wrapper.find('.item-strip').exists()).toBe(false);
+    expect(wrapper.text()).toContain('前期找机会先手开团');
     expect(wrapper.text()).not.toContain('**');
+
+    // 点击主推英雄卡片直跳「英雄攻略」子视图
+    await wrapper.find('.hero-box--primary .hero-item').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.guide-stub').exists()).toBe(true);
   });
 });

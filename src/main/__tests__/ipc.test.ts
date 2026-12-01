@@ -565,7 +565,7 @@ describe('IPC wiring', () => {
     ]);
   });
 
-  it('registers all 57 ipc channels on call to registerIpcHandlers', () => {
+  it('registers all 62 ipc channels on call to registerIpcHandlers', () => {
     expect(mocks.ipcMainHandle.mock.calls.map(([channel]) => channel)).toEqual([
       'lcu:check-status',
       'lcu:fetch-skins',
@@ -593,6 +593,11 @@ describe('IPC wiring', () => {
       'match:get-ai-status',
       'match:get-recommendation',
       'match:recommend',
+      'guide:get-champions',
+      'guide:get-rune-catalog',
+      'guide:get-champion',
+      'guide:apply-runes',
+      'guide:apply-spells',
       'match:get-settlement',
       'settlement:open',
       'settlement:close',
