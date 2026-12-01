@@ -1191,8 +1191,8 @@ onMounted(async () => {
 
 /* 3. 视觉符文矩阵 */
 .rune-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: stretch;
 }
@@ -1205,6 +1205,10 @@ onMounted(async () => {
   padding: 6px 8px;
   background: var(--hx-inset);
   border: 1px solid var(--hx-line);
+  flex: 1 1 274px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .tree-col {
@@ -1212,6 +1216,7 @@ onMounted(async () => {
   flex-direction: column;
   align-items: center;
   gap: 7px;
+  flex: 0 0 auto;
 }
 
 .tree-col--sub {
