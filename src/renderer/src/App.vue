@@ -17,66 +17,69 @@
       <el-button size="small" text class="hx-gold" @click="openConsole">开发日志</el-button>
     </header>
 
-    <aside v-else class="rail">
-      <div class="rail-brand">
-        <span class="rail-logo">
-          <span class="hx-diamond" />
-        </span>
-        <span class="brand-text">LOL 皮肤助手</span>
-      </div>
-
-      <nav class="rail-nav">
-        <router-link v-for="item in NAV_ITEMS" :key="item.path" :to="item.path" class="rail-item">
-          <span class="rail-index">{{ item.index }}</span>
-          <span class="rail-label">{{ item.label }}</span>
-        </router-link>
-      </nav>
-
-      <div class="rail-foot">
-        <div class="foot-row">
-          <span class="foot-dot" :class="lcuDotClass" />
-          <span class="foot-text">{{ lcuText }}</span>
-        </div>
-
-        <div class="foot-row">
-          <span class="hx-diamond hx-diamond--blue" />
-          <span class="foot-text">{{ loggedIn ? '账号已登录' : '账号未登录' }}</span>
-        </div>
-
-        <div class="foot-version">{{ APP_VERSION }}</div>
-
-        <div class="foot-actions">
-          <el-button size="small" text class="hx-gold" :title="themeTitle" @click="toggleTheme">
+    <!-- 主体行:左边栏 + 主内容 -->
+    <div class="app-body">
+      <aside v-if="!isLogin" class="rail">
+        <div class="rail-brand">
+          <span class="rail-logo">
             <span class="hx-diamond" />
-            <span>{{ mode === 'dark' ? '日间' : '夜间' }}</span>
-          </el-button>
-          <el-button
-            size="small"
-            text
-            class="hx-gold"
-            title="打开对局伴侣浮窗（备战 / AI 推荐 / 选皮 / 打分）"
-            @click="openSettlement"
-          >
-            对局浮窗
-          </el-button>
-          <el-button size="small" text class="hx-gold" @click="openConsole">开发日志</el-button>
-          <el-button
-            v-if="loggedIn"
-            size="small"
-            text
-            class="hx-gold"
-            @click="onLogout"
-          >
-            退出登录
-          </el-button>
-          <el-button v-else size="small" text class="hx-gold" @click="goLogin">登录</el-button>
+          </span>
+          <span class="brand-text">LOL 皮肤助手</span>
         </div>
-      </div>
-    </aside>
 
-    <main class="main">
-      <router-view />
-    </main>
+        <nav class="rail-nav">
+          <router-link v-for="item in NAV_ITEMS" :key="item.path" :to="item.path" class="rail-item">
+            <span class="rail-index">{{ item.index }}</span>
+            <span class="rail-label">{{ item.label }}</span>
+          </router-link>
+        </nav>
+
+        <div class="rail-foot">
+          <div class="foot-row">
+            <span class="foot-dot" :class="lcuDotClass" />
+            <span class="foot-text">{{ lcuText }}</span>
+          </div>
+
+          <div class="foot-row">
+            <span class="hx-diamond hx-diamond--blue" />
+            <span class="foot-text">{{ loggedIn ? '账号已登录' : '账号未登录' }}</span>
+          </div>
+
+          <div class="foot-version">{{ APP_VERSION }}</div>
+
+          <div class="foot-actions">
+            <el-button size="small" text class="hx-gold" :title="themeTitle" @click="toggleTheme">
+              <span class="hx-diamond" />
+              <span>{{ mode === 'dark' ? '日间' : '夜间' }}</span>
+            </el-button>
+            <el-button
+              size="small"
+              text
+              class="hx-gold"
+              title="打开对局伴侣浮窗（备战 / AI 推荐 / 选皮 / 打分）"
+              @click="openSettlement"
+            >
+              对局浮窗
+            </el-button>
+            <el-button size="small" text class="hx-gold" @click="openConsole">开发日志</el-button>
+            <el-button
+              v-if="loggedIn"
+              size="small"
+              text
+              class="hx-gold"
+              @click="onLogout"
+            >
+              退出登录
+            </el-button>
+            <el-button v-else size="small" text class="hx-gold" @click="goLogin">登录</el-button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main" :class="{ 'main--login': isLogin }">
+        <router-view />
+      </main>
+    </div>
 
     <DevConsole />
     <DevPanel />
@@ -199,8 +202,19 @@ watch(
 </script>
 
 <style scoped>
+/*
+ * 外壳三层:顶栏 / 主体行(左栏 + 主区)/ 底部开发日志控制台。
+ * 之前是「左栏 + 主区 + 控制台」三列并排,控制台自己带 border-top,
+ * 明显是按「底部通栏」画的,却被塞成了右边一列 —— 打开就穿帮。
+ */
 .app {
   height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.app-body {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: row;
 }
@@ -211,6 +225,21 @@ watch(
   padding: 10px 18px;
   background: linear-gradient(180deg, var(--hx-shell-top), var(--hx-shell-bottom));
   border-bottom: 1px solid var(--hx-line);
+  flex-shrink: 0;
+}
+.login-bar .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+/*
+ * 登录页主区改成竖向 flex,登录区才能垂直居中。
+ * 其余页面保持原来的块级流,不受影响。
+ */
+.main--login {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 /* ============================ 左边栏 ============================ */

@@ -1201,12 +1201,17 @@ onMounted(async () => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 6px 6px;
   background: var(--hx-inset);
   border: 1px solid var(--hx-line);
-  flex: 1 1 274px;
-  min-width: 0;
+  /*
+   * 不许被压扁 —— 碎片列是这一块的核心,一压就看不到。
+   * 空间不够时由 .rune-layout 的 flex-wrap 把右栏整块换到下一行,
+   * 而不是把矩阵挤成半截;max-width 是最后一道兜底,极端窄窗口里矩阵内部横滚。
+   */
+  flex: 0 0 auto;
+  max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -1249,16 +1254,18 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
+  flex: 0 0 auto;
 }
 
 .rune-row--shards {
-  gap: 4px;
+  gap: 3px;
 }
 
 .perk-node {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(0, 0, 0, 0.35);
@@ -1272,13 +1279,13 @@ onMounted(async () => {
 }
 
 .perk-node.is-keystone {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
 }
 
 .perk-node--shard {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 .perk-node:hover {
@@ -1311,6 +1318,8 @@ onMounted(async () => {
   flex-direction: column;
   justify-content: space-between;
   gap: 6px;
+  flex: 1 1 178px;
+  min-width: 178px;
 }
 
 .rune-page-list {
