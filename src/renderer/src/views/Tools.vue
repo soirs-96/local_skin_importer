@@ -190,7 +190,11 @@ function onDelayChange(value: unknown): void {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(320px, 410px) minmax(0, 1fr);
+  /*
+   * 左栏固定 340px,右栏吃掉剩下的全部宽度 ——
+   * 右栏是筛选区,挤了就只能把下拉框折行。
+   */
+  grid-template-columns: 340px minmax(0, 1fr);
   gap: 16px;
   align-items: stretch;
 }
@@ -214,6 +218,13 @@ function onDelayChange(value: unknown): void {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* 窄栏时让开关整组换到下一行,而不是把标题挤成一字一行 */
+  flex-wrap: wrap;
+}
+/* 标题不参与压缩 —— CJK 逐字换行比截断难看 */
+.card-header .hx-label {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .status-dot {
@@ -238,6 +249,10 @@ function onDelayChange(value: unknown): void {
   margin-left: auto;
   font-size: 12px;
   color: var(--hx-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .help-badge {
@@ -256,6 +271,7 @@ function onDelayChange(value: unknown): void {
 
 .switch {
   margin-left: 6px;
+  flex-shrink: 0;
 }
 
 .auto-subtitle {
@@ -360,7 +376,13 @@ function onDelayChange(value: unknown): void {
   color: var(--hx-text-faint);
 }
 
-@media (max-width: 860px) {
+/*
+ * 断点按「内容区」算,不是视口 —— 媒体查询量的是整个窗口宽度,
+ * 不含左边 212px 导航栏,也不含页面自己的左右内边距。
+ * 视口 - 212(导航) - 40(内边距) - 340(左栏) - 16(间距) = 右栏宽度,
+ * 右栏掉到 440px 以下就开始挤 —— 对应视口 1060px。
+ */
+@media (max-width: 1060px) {
   .tools-grid {
     grid-template-columns: 1fr;
   }

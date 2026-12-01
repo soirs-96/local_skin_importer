@@ -319,11 +319,22 @@ function initialOf(user: RegionUser): string {
   display: flex;
   align-items: center;
   gap: 10px;
+  /* 窄栏时让按钮整组换到下一行,而不是把标题挤成一字一行 */
+  flex-wrap: wrap;
 }
 .status-text {
   margin-left: auto;
   font-size: 12px;
   color: var(--hx-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+/* 标题不参与压缩 —— CJK 逐字换行比截断难看 */
+.card-header .hx-label {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .warn-row {
   margin-bottom: 12px;
@@ -364,6 +375,7 @@ function initialOf(user: RegionUser): string {
 /* 同区开黑搭子 */
 .region-fetch {
   margin-left: 14px;
+  flex-shrink: 0;
 }
 .filter-row {
   display: flex;

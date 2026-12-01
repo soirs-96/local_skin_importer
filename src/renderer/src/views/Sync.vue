@@ -1062,7 +1062,11 @@ onMounted(async () => {
   min-height: 100%;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
+  /*
+   * 左栏固定 340px,右栏吃掉剩下的全部宽度。
+   * 右栏是皮肤墙(内容区),挤不得 —— 宁可左栏窄一点。
+   */
+  grid-template-columns: 340px minmax(0, 1fr);
   gap: 18px;
   padding: 20px;
   align-items: start;
@@ -1088,6 +1092,8 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  /* 窄栏时让右侧控件整组换到下一行,而不是把标题挤成一字一行 */
+  flex-wrap: wrap;
   margin-bottom: 14px;
 }
 
@@ -1095,6 +1101,15 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 9px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* 标题过长时截断 —— CJK 逐字换行比截断难看得多 */
+.head-left .hx-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   min-width: 0;
 }
 
@@ -1105,6 +1120,7 @@ onMounted(async () => {
   border: 1px solid var(--hx-line);
   color: var(--hx-text-dim);
   flex-shrink: 0;
+  white-space: nowrap;
 }
 .client-pill.is-running {
   color: var(--hx-blue);
@@ -1470,6 +1486,9 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* 徽章和按钮不参与压缩,换行时整组落到下一行 */
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .rated-pill {
@@ -1478,6 +1497,7 @@ onMounted(async () => {
   color: var(--hx-blue);
   border: 1px solid var(--hx-tint-blue-mid);
   background: var(--hx-tint-blue-faint);
+  white-space: nowrap;
 }
 
 .wall-sub {
@@ -1704,6 +1724,8 @@ onMounted(async () => {
 .mastery-meta {
   font-size: 11px;
   color: var(--hx-text-faint);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .mastery-empty {
@@ -1820,7 +1842,13 @@ onMounted(async () => {
   opacity: 0.95;
 }
 
-@media (max-width: 820px) {
+/*
+ * 断点按「内容区」算,不是视口 —— 媒体查询量的是整个窗口宽度,
+ * 不含左边 212px 导航栏,也不含页面自己的左右内边距。
+ * 视口 - 212(导航) - 40(内边距) - 340(左栏) - 18(间距) = 右栏宽度,
+ * 右栏掉到 440px 以下就开始挤 —— 对应视口 1060px。
+ */
+@media (max-width: 1060px) {
   .sync-deck {
     grid-template-columns: 1fr;
   }

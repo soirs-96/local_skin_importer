@@ -22,8 +22,11 @@ installMainConsoleBridge();
 
 function createWindow(): void {
   const win = new BrowserWindow({
-    width: 920,
-    height: 640,
+    // 默认宽度按「右栏不挤」倒推:视口 - 212(左边导航) - 40(页面内边距)
+    // - 340(左栏) - 18(间距) = 右栏 ≥ 570px。920px 的时候右栏只剩 250px,
+    // 皮肤墙和筛选区都被压成竖排一条字。
+    width: 1180,
+    height: 720,
     // 战绩列表的九列在 880px 宽以下是塞不下的 —— 再窄日期就会被挤出可视区。
     minWidth: 880,
     minHeight: 520,
