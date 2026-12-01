@@ -29,6 +29,7 @@ import type {
   ApplySpellsResult,
   ChampionGuideResult,
   GuideChampionOption,
+  GuideTierListResult,
   RuneCatalog
 } from '../shared/championGuide';
 import type { DevLogLine } from '../shared/dev';
@@ -132,6 +133,8 @@ export type {
   GuideRunePage,
   GuideSkillOrder,
   GuideSpellPair,
+  GuideTierListEntry,
+  GuideTierListResult,
   RuneCatalog,
   RuneTooltipMeta,
   RuneTreeLayout,
@@ -574,6 +577,8 @@ const api = {
   // ---- OP.GG 风格英雄攻略 ---------------------------------------------------
   /** 获取全量英雄搜索清单（离线/未开客户端也可用） */
   getGuideChampions: (): Promise<GuideChampionOption[]> => invoke('guide:get-champions'),
+  /** 获取当前版本各分路英雄强度排行（T1~T5 / 胜率 / 登场率 / 禁用率） */
+  getGuideTierList: (): Promise<GuideTierListResult> => invoke('guide:get-tier-list'),
   /** 获取 5 大符文树结构 + 3×3 属性碎片 + 全部中文提示 */
   getRuneCatalog: (): Promise<RuneCatalog> => invoke('guide:get-rune-catalog'),
   /** 获取指定英雄当前版本的完整分路攻略数据 */
@@ -587,7 +592,12 @@ const api = {
     invoke('guide:apply-runes', payload),
   /** 选人阶段一键更换召唤师技能（保留闪现 D/F 习惯） */
   applyGuideSpells: (payload: ApplySpellsPayload): Promise<ApplySpellsResult> =>
-    invoke('guide:apply-spells', payload)
+    invoke('guide:apply-spells', payload),
+  /** 向当前选人房队聊发送战前分析/赢法建议（走 LCU 本地聊天接口） */
+  sendChampSelectChat: (
+    message: string
+  ): Promise<{ ok: boolean; sentCount?: number; error?: string }> =>
+    invoke('champ-select:send-chat', { message })
 };
 
 contextBridge.exposeInMainWorld('api', api);

@@ -28,8 +28,10 @@ import {
   applySummonerSpellsToLcu,
   getChampionGuide,
   getGuideChampionList,
+  getGuideTierList,
   getRuneCatalog
 } from './match/championGuide';
+import { sendChampSelectChatMessage } from './match/champSelectChat';
 import type { ApplyRunePagePayload, ApplySpellsPayload } from '../shared/championGuide';
 import { clearLlmApiKey, getLlmStatus, saveLlmApiKey } from './llm';
 import { autoAcceptService } from './match/autoAccept';
@@ -682,6 +684,8 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('guide:get-champions', async () => getGuideChampionList());
 
+  ipcMain.handle('guide:get-tier-list', async () => getGuideTierList());
+
   ipcMain.handle('guide:get-rune-catalog', async () => getRuneCatalog());
 
   ipcMain.handle(
@@ -700,6 +704,16 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('guide:apply-spells', async (_event, payload: ApplySpellsPayload) =>
     applySummonerSpellsToLcu(payload)
+  );
+
+  ipcMain.handle(
+    'champ-select:send-chat',
+    async (_event, payload: { message: string }) => {
+      if (!payload || typeof payload.message !== 'string') {
+        throw new Error('invalid message');
+      }
+      return sendChampSelectChatMessage(payload.message);
+    }
   );
 
   // ---- 局末结算 ------------------------------------------------------------

@@ -5,6 +5,7 @@ vi.mock('electron', () => ({
 }));
 
 import {
+  buildGuideTierList,
   extractJsObjectJson,
   parseLcuPerkStyles,
   parseTencentChampionDetail,
@@ -195,5 +196,55 @@ describe('Tencent champion guide parsers', () => {
     });
     expect(map.has(6671)).toBe(false);
     expect(map.get(3078)?.name).toBe('三相之力');
+  });
+
+  it('buildGuideTierList 按分路强度排序并计算梯队与排名变化', () => {
+    const rank = parseTencentChampionRank({
+      gameVer: '16.23',
+      date: '2026-12-01 10:15:15',
+      list: {
+        '145': {
+          championid: '145',
+          winrate: '5001',
+          showrate: '2692',
+          banrate: '1500',
+          lanes: 'bottom',
+          bottom: { lanewinrate: '5001', lanshowrate: '2692', champlanorder: '1', hold2: '2' }
+        },
+        '81': {
+          championid: '81',
+          winrate: '4770',
+          showrate: '1828',
+          banrate: '243',
+          lanes: 'bottom',
+          bottom: { lanewinrate: '4770', lanshowrate: '1614', champlanorder: '15', hold2: '-9' }
+        }
+      }
+    });
+    const heroes = parseTencentHeroList({
+      hero: [
+        { heroId: '145', name: '虚空之女', title: '卡莎', alias: 'Kaisa' },
+        { heroId: '81', name: '探险家', title: '伊泽瑞尔', alias: 'Ezreal' }
+      ]
+    });
+
+    const board = buildGuideTierList(rank, heroes);
+    expect(board.gameVersion).toBe('16.23');
+    expect(board.lanes.bottom).toHaveLength(2);
+    expect(board.lanes.bottom[0]).toMatchObject({
+      championId: 145,
+      championName: '卡莎',
+      rank: 1,
+      rankDelta: 2,
+      winRate: 50.01,
+      pickRate: 26.92,
+      banRate: 15
+    });
+    expect(board.lanes.bottom[1]).toMatchObject({
+      championId: 81,
+      championName: '伊泽瑞尔',
+      rank: 2,
+      rankDelta: -9
+    });
   });
 });

@@ -153,6 +153,43 @@ export interface GuideChampionOption {
   lanes: GuideLane[];
 }
 
+export interface GuideTierListEntry {
+  championId: number;
+  championName: string;
+  championTitle: string;
+  iconUrl: string;
+  lane: GuideLane;
+  /** 分路强度排位（1 起） */
+  rank: number;
+  /** 分路梯队 1~5（T1~T5） */
+  tier: number;
+  /** 排名变化（正数上升，负数下降，0 无变化） */
+  rankDelta: number;
+  /** 0~100 百分比 */
+  winRate: number;
+  /** 0~100 百分比 */
+  pickRate: number;
+  /** 0~100 百分比 */
+  banRate: number;
+}
+
+export interface GuideTierListResult {
+  gameVersion: string;
+  updatedAt: string;
+  lanes: Record<GuideLane, GuideTierListEntry[]>;
+}
+
+/** 按分路内排位百分位计算 T1~T5 梯队（0-based index）。 */
+export function computeTierFromRank(rankIndex: number, total: number): number {
+  if (total <= 0) return 3;
+  const pct = (rankIndex + 1) / total;
+  if (pct <= 0.15) return 1;
+  if (pct <= 0.35) return 2;
+  if (pct <= 0.6) return 3;
+  if (pct <= 0.82) return 4;
+  return 5;
+}
+
 export interface RuneTooltipMeta {
   id: number;
   name: string;

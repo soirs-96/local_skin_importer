@@ -108,6 +108,56 @@
         </div>
       </section>
 
+      <!-- 战前赢法思路 + 一键发送到选人房队聊 -->
+      <section class="strategy-box">
+        <div class="strategy-head">
+          <div class="strategy-title-wrap">
+            <span class="hx-diamond" />
+            <span class="strategy-title">战前赢法思路</span>
+            <span class="strategy-chip">{{ strategy.headline }}</span>
+          </div>
+          <label class="auto-send-toggle" title="查完本局队友战绩后，每局自动向选人房队聊发送一次">
+            <input v-model="autoSend" type="checkbox" />
+            <span>查完自动发</span>
+          </label>
+        </div>
+
+        <textarea
+          v-model="draftMessage"
+          class="strategy-input"
+          rows="2"
+          maxlength="200"
+          placeholder="正在结合队友战绩生成赢法建议…"
+          @input="manualEdited = true"
+        />
+
+        <div class="strategy-foot">
+          <span class="strategy-hint">
+            <template v-if="anyScoreLoading">正在拉取队友战绩，查完会自动更新建议…</template>
+            <template v-else-if="sentRoomKey && sentRoomKey === roomKey">已发送到当前选人房队聊</template>
+            <template v-else>只提正向配合思路，不暴露队友连败</template>
+          </span>
+          <div class="strategy-actions">
+            <button
+              v-if="manualEdited"
+              type="button"
+              class="reset-draft-btn"
+              @click="resetDraft"
+            >
+              还原建议
+            </button>
+            <button
+              type="button"
+              class="send-chat-btn"
+              :disabled="sendingChat || !draftMessage.trim()"
+              @click="onSendChat"
+            >
+              {{ sendingChat ? '发送中…' : sentRoomKey === roomKey ? '再次发送' : '发送到队聊' }}
+            </button>
+          </div>
+        </div>
+      </section>
+
       <p class="scout-foot-tip">
         {{ footTipText }}
       </p>
@@ -116,9 +166,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { ElMessage } from 'element-plus';
 import type { ChampionMastery, ChampSelectSession } from '../../../../shared/match';
 import { buildRoster, type RosterPlayer } from '../../../../shared/roster';
+import { buildPregameStrategy } from '../../../../shared/pregameStrategy';
 import { useBrokenIcons } from '../../composables/useBrokenIcons';
 import { useRosterScores } from '../../composables/useRosterScores';
 import { buildAllyScoutBoard, type ScoutPlayerRow } from '../../composables/loadingScoutLogic';
@@ -185,6 +237,121 @@ function scoreClass(val: number | null): string {
   if (val >= 7.2) return 'is-high';
   if (val <= 4.5) return 'is-low';
   return '';
+}
+
+const AUTO_SEND_STORAGE_KEY = 'lol-skin-helper:auto-send-pregame-strategy';
+
+function loadAutoSendPref(): boolean {
+  try {
+    return localStorage.getItem(AUTO_SEND_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+const autoSend = ref<boolean>(loadAutoSendPref());
+const draftMessage = ref<string>('');
+const manualEdited = ref<boolean>(false);
+const sendingChat = ref<boolean>(false);
+const sentRoomKey = ref<string>('');
+
+watch(autoSend, (val) => {
+  try {
+    localStorage.setItem(AUTO_SEND_STORAGE_KEY, val ? '1' : '0');
+  } catch {
+    /* ignore storage errors */
+  }
+});
+
+const roomKey = computed<string>(() => {
+  if (board.value.allies.length === 0) return '';
+  return board.value.allies
+    .map((r) => r.puuid || r.key)
+    .sort()
+    .join('|');
+});
+
+const anyScoreLoading = computed<boolean>(() =>
+  board.value.allies.some((r) => r.scoreState === 'loading')
+);
+
+const strategy = computed(() =>
+  buildPregameStrategy(
+    board.value.allies.map((r) => ({
+      name: r.name,
+      roleLabel: r.roleLabel,
+      scoreNumeric: r.scoreNumeric,
+      isCarry: r.isCarry,
+      isSelf: r.isSelf,
+      winStreak: r.streak?.kind === 'win' ? r.streak.count : 0
+    })),
+    board.value.allyAvg
+  )
+);
+
+watch(roomKey, (next, prev) => {
+  if (next !== prev) {
+    manualEdited.value = false;
+    sentRoomKey.value = '';
+    draftMessage.value = strategy.value.message;
+  }
+});
+
+watch(
+  () => strategy.value.message,
+  (nextMsg) => {
+    if (!manualEdited.value) {
+      draftMessage.value = nextMsg;
+    }
+  },
+  { immediate: true }
+);
+
+// 若用户开启了「查完自动发」，等本房队友战绩全部落定后自动发送一次（每房去重）
+watch(
+  [autoSend, roomKey, anyScoreLoading, () => strategy.value.hasData],
+  ([enabled, key, loadingNow, hasData]) => {
+    if (!enabled || !key || loadingNow || !hasData) return;
+    if (sentRoomKey.value === key || sendingChat.value) return;
+    void sendStrategyMessage(true);
+  }
+);
+
+function resetDraft(): void {
+  manualEdited.value = false;
+  draftMessage.value = strategy.value.message;
+}
+
+async function sendStrategyMessage(isAuto: boolean): Promise<void> {
+  const text = draftMessage.value.trim();
+  if (!text || sendingChat.value) return;
+  const currentKey = roomKey.value;
+  if (isAuto && currentKey) {
+    // 提前占位防并发重发
+    sentRoomKey.value = currentKey;
+  }
+  sendingChat.value = true;
+  try {
+    const res = await window.api.sendChampSelectChat(text);
+    if (res.ok) {
+      if (currentKey) sentRoomKey.value = currentKey;
+      ElMessage.success(isAuto ? '已自动发送战前思路到选人房队聊' : '已发送到选人房队聊');
+    } else {
+      if (isAuto && sentRoomKey.value === currentKey) sentRoomKey.value = '';
+      if (!isAuto) ElMessage.warning(res.error ?? '发送到选人房失败');
+    }
+  } catch (e: unknown) {
+    if (isAuto && sentRoomKey.value === currentKey) sentRoomKey.value = '';
+    if (!isAuto) {
+      ElMessage.error((e as { message?: string })?.message ?? '发送到选人房失败');
+    }
+  } finally {
+    sendingChat.value = false;
+  }
+}
+
+function onSendChat(): void {
+  void sendStrategyMessage(false);
 }
 
 function onRefresh(): void {
@@ -534,6 +701,139 @@ function onRefresh(): void {
 .score-dash {
   font-size: 13px;
   color: var(--hx-text-faint);
+}
+
+.strategy-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--hx-panel-2);
+  border: 1px solid var(--hx-line-strong);
+}
+
+.strategy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.strategy-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.strategy-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hx-text);
+  white-space: nowrap;
+}
+
+.strategy-chip {
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--hx-gold-bright);
+  background: var(--hx-tint-gold-soft);
+  border: 1px solid var(--hx-gold);
+  white-space: nowrap;
+}
+
+.auto-send-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--hx-text-dim);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.auto-send-toggle input {
+  accent-color: #22d3ee;
+  cursor: pointer;
+}
+
+.strategy-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  font-family: inherit;
+  color: var(--hx-text);
+  background: var(--hx-inset);
+  border: 1px solid var(--hx-line);
+  outline: none;
+}
+
+.strategy-input:focus {
+  border-color: var(--hx-gold);
+}
+
+.strategy-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.strategy-hint {
+  font-size: 10px;
+  color: var(--hx-text-faint);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strategy-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.reset-draft-btn {
+  padding: 3px 7px;
+  font-size: 10px;
+  font-family: inherit;
+  color: var(--hx-text-dim);
+  background: transparent;
+  border: 1px solid var(--hx-line);
+  cursor: pointer;
+}
+
+.reset-draft-btn:hover {
+  color: var(--hx-text);
+  border-color: var(--hx-line-strong);
+}
+
+.send-chat-btn {
+  padding: 4px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  color: #06131c;
+  background: linear-gradient(180deg, #38bdf8, #0ea5e9);
+  border: 1px solid #7dd3fc;
+  cursor: pointer;
+  transition: filter 0.14s ease, opacity 0.14s ease;
+}
+
+.send-chat-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.send-chat-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .scout-foot-tip {

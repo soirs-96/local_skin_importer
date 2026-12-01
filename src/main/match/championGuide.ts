@@ -9,6 +9,7 @@ import {
   GUIDE_LANES,
   RUNE_STYLE_NAME_TO_ID,
   bpToPercent,
+  computeTierFromRank,
   inferStyleIdFromPerkId,
   normalizeRoleToGuideLane,
   resolveFlashOrder,
@@ -28,6 +29,8 @@ import {
   type GuideRunePage,
   type GuideSkillOrder,
   type GuideSpellPair,
+  type GuideTierListEntry,
+  type GuideTierListResult,
   type RuneCatalog,
   type RuneTooltipMeta,
   type RuneTreeLayout,
@@ -72,7 +75,9 @@ interface CachedRankEntry {
   pickRate: number;
   banRate: number;
   lanes: GuideLane[];
-  laneStats: Partial<Record<GuideLane, { winRate: number; pickRate: number; laneRank: number }>>;
+  laneStats: Partial<
+    Record<GuideLane, { winRate: number; pickRate: number; laneRank: number; rankDelta: number }>
+  >;
 }
 
 interface RankSnapshot {
@@ -161,8 +166,9 @@ export function parseTencentChampionRank(raw: unknown): RankSnapshot {
       const wr = bpToPercent(sub.lanewinrate);
       const pr = bpToPercent(sub.lanshowrate);
       const rank = num(sub.champlanorder);
+      const rankDelta = num(sub.hold2);
       if (wr > 0 || pr > 0 || rank > 0) {
-        laneStats[lane] = { winRate: wr, pickRate: pr, laneRank: rank };
+        laneStats[lane] = { winRate: wr, pickRate: pr, laneRank: rank, rankDelta };
       }
     }
 
@@ -828,6 +834,78 @@ async function getRuneTrees(): Promise<RuneTreeLayout[]> {
     // 客户端未开时静默退回内置 16.23 符文树布局
   }
   return DEFAULT_RUNE_TREES;
+}
+
+/**
+ * 根据官方分路排行快照构建各分路 T1~T5 强度榜。
+ *
+ * 过滤掉登场率过低（< 1%）或跨分路占比 < 20% 的极小样本串线噪声（例如中单刺客客串上路），
+ * 保留真实主流与双摇摆位英雄，并按官方 `champlanorder` 升序排列。
+ */
+export function buildGuideTierList(
+  rank: RankSnapshot,
+  heroes: Map<number, TencentHeroMeta>
+): GuideTierListResult {
+  const lanes: Record<GuideLane, GuideTierListEntry[]> = {
+    top: [],
+    jungle: [],
+    mid: [],
+    bottom: [],
+    support: []
+  };
+
+  for (const lane of GUIDE_LANES) {
+    interface RawRow {
+      entry: CachedRankEntry;
+      stat: { winRate: number; pickRate: number; laneRank: number; rankDelta: number };
+    }
+    const allRows: RawRow[] = [];
+    for (const entry of rank.entries.values()) {
+      const stat = entry.laneStats[lane];
+      if (!stat || stat.laneRank <= 0) continue;
+      allRows.push({ entry, stat });
+    }
+
+    const filtered = allRows.filter(({ entry, stat }) => {
+      if (stat.pickRate < 1) return false;
+      if (entry.pickRate > 0 && stat.pickRate / entry.pickRate < 0.2) return false;
+      return true;
+    });
+
+    const chosen = (filtered.length >= 10 ? filtered : allRows).sort(
+      (a, b) => a.stat.laneRank - b.stat.laneRank
+    );
+
+    const total = chosen.length;
+    lanes[lane] = chosen.map(({ entry, stat }, idx) => {
+      const hero = heroes.get(entry.championId);
+      return {
+        championId: entry.championId,
+        championName: hero?.name || `英雄 #${entry.championId}`,
+        championTitle: hero?.title || '',
+        iconUrl: lcuIconUrl('champion', entry.championId),
+        lane,
+        rank: idx + 1,
+        tier: computeTierFromRank(idx, total),
+        rankDelta: stat.rankDelta,
+        winRate: stat.winRate || entry.winRate,
+        pickRate: stat.pickRate,
+        banRate: entry.banRate
+      };
+    });
+  }
+
+  return {
+    gameVersion: rank.gameVersion,
+    updatedAt: rank.updatedAt,
+    lanes
+  };
+}
+
+/** 返回当前版本各分路英雄强度排行（T1~T5 梯队、胜率/登场率/禁用率）。 */
+export async function getGuideTierList(): Promise<GuideTierListResult> {
+  const [rank, heroes] = await Promise.all([getRankSnapshot(), getTencentHeroesMap()]);
+  return buildGuideTierList(rank, heroes);
 }
 
 /** 返回全量英雄列表，供「英雄攻略」顶部搜索框离线/随时查英雄。 */

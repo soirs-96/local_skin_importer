@@ -1,15 +1,27 @@
 <template>
   <div class="guide-panel">
-    <!-- 顶部筛选栏：搜英雄 + 分路切换 + 版本号 -->
+    <!-- 顶部筛选栏：返回强度榜 + 搜英雄 + 分路切换 + 版本号 -->
     <div class="filter-bar">
+      <button
+        v-if="guide"
+        type="button"
+        class="back-board-btn"
+        title="返回当前版本各分路强度排行"
+        @click="backToTierList"
+      >
+        ‹ 强度榜
+      </button>
+
       <el-select
         v-model="selectedChampionId"
         class="champ-select"
         size="small"
         filterable
+        clearable
         placeholder="搜索或选择英雄…"
         :filter-method="onFilterChampions"
         @change="onManualChampionChange"
+        @clear="backToTierList"
       >
         <el-option
           v-for="opt in filteredChampionOptions"
@@ -44,7 +56,7 @@
         </button>
       </div>
 
-      <span v-if="guide?.gameVersion" class="patch-tag">v{{ guide.gameVersion }}</span>
+      <span v-if="displayPatch" class="patch-tag">v{{ displayPatch }}</span>
     </div>
 
     <!-- 大乱斗兜底提示 -->
@@ -52,7 +64,7 @@
       当前为非峡谷模式，以下展示 <strong>召唤师峡谷 {{ guideLaneLabel(activeLane) }}</strong> 真实版本参考数据
     </div>
 
-    <!-- 加载态 / 错误态 / 空态 -->
+    <!-- 加载态 / 错误态 / 版本强度排行首页 -->
     <div v-if="loading && !guide" class="state-box">
       <span class="hx-diamond hx-diamond--blue" />
       <p class="state-title">正在读取当前版本真实攻略数据…</p>
@@ -65,13 +77,108 @@
       <el-button size="small" class="hx-gold" @click="reloadCurrent">重试</el-button>
     </div>
 
-    <div v-else-if="!guide || !laneData" class="state-box">
-      <span class="hx-diamond hx-diamond--blue" />
-      <p class="state-title">选择英雄查看 OP.GG 级真实攻略</p>
-      <p class="state-desc">
-        选人阶段悬停或锁定英雄会自动加载；你也可以在上方搜索框随时查找任意英雄的当前版本符文、加点、出装与克制数据。
-      </p>
-    </div>
+    <section v-else-if="!guide || !laneData" class="card tier-board">
+      <div class="tier-board-head">
+        <div class="tier-title-wrap">
+          <span class="hx-diamond hx-diamond--blue" />
+          <span class="tier-board-title">版本分路强度榜</span>
+          <span class="tier-board-sub">点击英雄直达符文 / 出装</span>
+        </div>
+
+        <div class="tier-sort-pills">
+          <button
+            v-for="opt in TIER_SORT_OPTIONS"
+            :key="opt.key"
+            type="button"
+            class="tier-sort-btn"
+            :class="{ 'is-active': tierSort === opt.key }"
+            @click="tierSort = opt.key"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="tier-lane-tabs">
+        <button
+          v-for="lane in GUIDE_LANES"
+          :key="lane"
+          type="button"
+          class="tier-lane-tab"
+          :class="{ 'is-active': tierLane === lane }"
+          @click="tierLane = lane"
+        >
+          {{ guideLaneLabel(lane) }}
+          <span v-if="tierList" class="tier-lane-cnt">{{ tierList.lanes[lane].length }}</span>
+        </button>
+      </div>
+
+      <div v-if="tierListLoading && !tierList" class="tier-empty">正在读取当前版本分路强度榜…</div>
+      <div v-else-if="tierListError && !tierList" class="tier-empty">
+        <p>{{ tierListError }}</p>
+        <el-button size="small" class="hx-gold" @click="loadTierList">重试</el-button>
+      </div>
+      <div v-else-if="visibleTierRows.length === 0" class="tier-empty">暂无该分路强度数据</div>
+
+      <div v-else class="tier-table">
+        <div class="tier-thead">
+          <span class="col-rank">#</span>
+          <span class="col-champ">英雄</span>
+          <span class="col-tier">梯队</span>
+          <span class="col-wr">胜率</span>
+          <span class="col-pr">登场率</span>
+          <span class="col-br">禁用率</span>
+        </div>
+
+        <div class="tier-tbody">
+          <button
+            v-for="(row, idx) in visibleTierRows"
+            :key="`${row.lane}-${row.championId}`"
+            type="button"
+            class="tier-row"
+            :title="`查看 ${row.championName}（${guideLaneLabel(row.lane)}）完整攻略`"
+            @click="openFromTierList(row)"
+          >
+            <span class="col-rank" :class="{ 'is-top3': idx < 3 }">
+              <span class="rank-num">{{ idx + 1 }}</span>
+              <span
+                v-if="tierSort === 'rank' && row.rankDelta !== 0"
+                class="rank-delta"
+                :class="row.rankDelta > 0 ? 'is-up' : 'is-down'"
+              >
+                {{ row.rankDelta > 0 ? `▲${row.rankDelta}` : `▼${Math.abs(row.rankDelta)}` }}
+              </span>
+            </span>
+
+            <span class="col-champ">
+              <img
+                v-if="!isBroken(row.iconUrl)"
+                class="tier-avatar"
+                :src="row.iconUrl"
+                :alt="row.championName"
+                @error="markBroken(row.iconUrl)"
+              />
+              <span v-else class="tier-avatar tier-avatar--empty">
+                {{ row.championName.slice(0, 1) }}
+              </span>
+              <span class="tier-champ-name">{{ row.championName }}</span>
+            </span>
+
+            <span class="col-tier">
+              <span class="tier-badge-sm" :class="`tier-${row.tier}`">T{{ row.tier }}</span>
+            </span>
+
+            <span class="col-wr" :class="winRateClass(row.winRate)">
+              {{ formatGuidePercent(row.winRate) }}
+            </span>
+
+            <span class="col-pr">{{ formatGuidePercent(row.pickRate) }}</span>
+
+            <span class="col-br">{{ formatGuidePercent(row.banRate) }}</span>
+          </button>
+        </div>
+      </div>
+    </section>
 
     <!-- 完整 6 大视觉模块 -->
     <template v-else>
@@ -562,6 +669,7 @@ import { ElMessage } from 'element-plus';
 import {
   DEFAULT_RUNE_TREES,
   DEFAULT_STAT_SHARD_ROWS,
+  GUIDE_LANES,
   SUMMONER_SPELL_META,
   formatGamesCount,
   formatGuidePercent,
@@ -573,6 +681,8 @@ import {
   type GuideLaneData,
   type GuideRunePage,
   type GuideSkillOrder,
+  type GuideTierListEntry,
+  type GuideTierListResult,
   type RuneCatalog,
   type RuneTreeLayout
 } from '../../../../shared/championGuide';
@@ -610,6 +720,63 @@ const loading = ref(false);
 const error = ref<string | null>(null);
 const applyingRunes = ref(false);
 const applyingSpells = ref(false);
+
+type TierSortKey = 'rank' | 'winRate' | 'pickRate' | 'banRate';
+
+const TIER_SORT_OPTIONS: ReadonlyArray<{ key: TierSortKey; label: string }> = [
+  { key: 'rank', label: '综合强度' },
+  { key: 'winRate', label: '胜率' },
+  { key: 'pickRate', label: '登场率' },
+  { key: 'banRate', label: '禁用率' }
+];
+
+const tierList = shallowRef<GuideTierListResult | null>(null);
+const tierListLoading = ref(false);
+const tierListError = ref<string | null>(null);
+const tierLane = ref<GuideLane>(normalizeRoleToGuideLane(props.preferredRole) ?? 'mid');
+const tierSort = ref<TierSortKey>('rank');
+
+const displayPatch = computed<string>(
+  () => guide.value?.gameVersion || tierList.value?.gameVersion || ''
+);
+
+const visibleTierRows = computed<GuideTierListEntry[]>(() => {
+  const rows = tierList.value?.lanes[tierLane.value] ?? [];
+  if (tierSort.value === 'rank') return rows;
+  const key = tierSort.value;
+  return [...rows].sort((a, b) => b[key] - a[key] || a.rank - b.rank);
+});
+
+async function loadTierList(): Promise<void> {
+  tierListLoading.value = true;
+  tierListError.value = null;
+  try {
+    tierList.value = await window.api.getGuideTierList();
+  } catch (e: unknown) {
+    tierListError.value = (e as { message?: string })?.message ?? '拉取版本强度榜失败，请检查网络';
+  } finally {
+    tierListLoading.value = false;
+  }
+}
+
+function backToTierList(): void {
+  requestSeq += 1;
+  loading.value = false;
+  error.value = null;
+  if (guide.value) {
+    tierLane.value = activeLane.value;
+  }
+  guide.value = null;
+  selectedChampionId.value = undefined;
+  searchQuery.value = '';
+  if (!tierList.value && !tierListLoading.value) {
+    void loadTierList();
+  }
+}
+
+function openFromTierList(row: GuideTierListEntry): void {
+  void loadChampion(row.championId, row.lane);
+}
 
 let requestSeq = 0;
 
@@ -742,8 +909,12 @@ async function loadChampion(champId: number, roleHint?: string): Promise<void> {
   }
 }
 
-function onManualChampionChange(champId: number): void {
+function onManualChampionChange(champId: number | undefined): void {
   searchQuery.value = '';
+  if (!champId) {
+    backToTierList();
+    return;
+  }
   void loadChampion(champId, undefined);
 }
 
@@ -810,9 +981,13 @@ watch(
 watch(
   () => props.preferredRole,
   (nextRole) => {
-    if (!guide.value) return;
     const lane = normalizeRoleToGuideLane(nextRole);
-    if (lane && guide.value.lanes[lane] && activeLane.value !== lane) {
+    if (!lane) return;
+    if (!guide.value) {
+      tierLane.value = lane;
+      return;
+    }
+    if (guide.value.lanes[lane] && activeLane.value !== lane) {
       selectLane(lane);
     }
   }
@@ -831,7 +1006,8 @@ onMounted(async () => {
       .then((catalog) => {
         runeCatalog.value = catalog;
       })
-      .catch(() => {})
+      .catch(() => {}),
+    loadTierList()
   ]);
 
   if (props.championId > 0) {
@@ -856,8 +1032,25 @@ onMounted(async () => {
   flex-wrap: wrap;
 }
 
+.back-board-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-family: inherit;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-panel-2);
+  color: var(--hx-gold);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.14s ease;
+}
+
+.back-board-btn:hover {
+  border-color: var(--hx-gold);
+  background: var(--hx-tint-gold-soft);
+}
+
 .champ-select {
-  width: 175px;
+  width: 162px;
   flex-shrink: 0;
 }
 
@@ -1191,27 +1384,21 @@ onMounted(async () => {
 
 /* 3. 视觉符文矩阵 */
 .rune-layout {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 158px;
+  gap: 8px;
   align-items: stretch;
 }
 
 .rune-matrix {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 6px 6px;
+  justify-content: space-evenly;
+  gap: 4px;
+  padding: 6px 5px;
   background: var(--hx-inset);
   border: 1px solid var(--hx-line);
-  /*
-   * 不许被压扁 —— 碎片列是这一块的核心,一压就看不到。
-   * 空间不够时由 .rune-layout 的 flex-wrap 把右栏整块换到下一行,
-   * 而不是把矩阵挤成半截;max-width 是最后一道兜底,极端窄窗口里矩阵内部横滚。
-   */
-  flex: 0 0 auto;
-  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -1229,12 +1416,12 @@ onMounted(async () => {
 }
 
 .tree-col--shards {
-  padding-left: 6px;
+  padding-left: 5px;
   border-left: 1px solid var(--hx-line);
 }
 
 .tree-head {
-  height: 24px;
+  height: 22px;
   display: grid;
   place-items: center;
 }
@@ -1245,8 +1432,8 @@ onMounted(async () => {
 }
 
 .tree-crest {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   object-fit: contain;
 }
 
@@ -1254,7 +1441,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   flex: 0 0 auto;
 }
 
@@ -1263,8 +1450,8 @@ onMounted(async () => {
 }
 
 .perk-node {
-  width: 22px;
-  height: 22px;
+  width: 21px;
+  height: 21px;
   flex: 0 0 auto;
   border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -1279,13 +1466,19 @@ onMounted(async () => {
 }
 
 .perk-node.is-keystone {
-  width: 24px;
-  height: 24px;
+  width: 25px;
+  height: 25px;
 }
 
 .perk-node--shard {
   width: 18px;
   height: 18px;
+}
+
+@media (max-width: 465px) {
+  .rune-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .perk-node:hover {
@@ -1318,8 +1511,7 @@ onMounted(async () => {
   flex-direction: column;
   justify-content: space-between;
   gap: 6px;
-  flex: 1 1 178px;
-  min-width: 178px;
+  min-width: 0;
 }
 
 .rune-page-list {
@@ -1331,8 +1523,8 @@ onMounted(async () => {
 .rune-page-btn {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 7px;
+  gap: 5px;
+  padding: 5px 6px;
   width: 100%;
   font-family: inherit;
   background: var(--hx-inset);
@@ -1352,8 +1544,8 @@ onMounted(async () => {
 }
 
 .rune-page-keystone {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -1668,6 +1860,277 @@ onMounted(async () => {
   font-size: 11px;
   color: var(--hx-text-faint);
   padding: 6px 2px;
+}
+
+/* 版本分路强度榜 */
+.tier-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tier-board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tier-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tier-board-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--hx-text);
+}
+
+.tier-board-sub {
+  font-size: 10px;
+  color: var(--hx-text-faint);
+}
+
+.tier-sort-pills {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.tier-sort-btn {
+  padding: 2px 6px;
+  font-size: 10px;
+  font-family: inherit;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-inset);
+  color: var(--hx-text-dim);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.tier-sort-btn:hover {
+  color: var(--hx-text);
+  border-color: var(--hx-line-strong);
+}
+
+.tier-sort-btn.is-active {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.tier-lane-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.tier-lane-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 4px;
+  font-size: 11px;
+  font-family: inherit;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-inset);
+  color: var(--hx-text-dim);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.tier-lane-tab:hover {
+  color: var(--hx-text);
+  border-color: var(--hx-line-strong);
+}
+
+.tier-lane-tab.is-active {
+  color: var(--hx-gold-bright);
+  border-color: var(--hx-gold);
+  background: var(--hx-tint-gold-soft);
+  font-weight: 700;
+}
+
+.tier-lane-cnt {
+  font-family: monospace;
+  font-size: 10px;
+  color: var(--hx-text-faint);
+}
+
+.tier-lane-tab.is-active .tier-lane-cnt {
+  color: var(--hx-gold);
+}
+
+.tier-empty {
+  padding: 26px 12px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--hx-text-dim);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.tier-table {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-inset);
+}
+
+.tier-thead,
+.tier-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 36px 56px 56px 54px;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+}
+
+.tier-thead {
+  font-size: 10px;
+  color: var(--hx-text-faint);
+  border-bottom: 1px solid var(--hx-line);
+  background: var(--hx-panel-2);
+}
+
+.tier-thead .col-tier {
+  text-align: center;
+}
+
+.tier-thead .col-wr,
+.tier-thead .col-pr,
+.tier-thead .col-br {
+  text-align: right;
+}
+
+.tier-tbody {
+  display: flex;
+  flex-direction: column;
+  max-height: 410px;
+  overflow-y: auto;
+}
+
+.tier-row {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.tier-row:last-child {
+  border-bottom: none;
+}
+
+.tier-row:hover {
+  background: rgba(200, 155, 60, 0.1);
+}
+
+.col-rank {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--hx-text-dim);
+}
+
+.col-rank.is-top3 .rank-num {
+  color: var(--hx-gold-bright);
+  font-weight: 700;
+}
+
+.rank-delta {
+  font-size: 9px;
+  line-height: 1;
+}
+
+.rank-delta.is-up {
+  color: #4ade80;
+}
+
+.rank-delta.is-down {
+  color: #f87171;
+}
+
+.col-champ {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tier-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--hx-line-strong);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.tier-avatar--empty {
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  color: var(--hx-gold);
+  background: var(--hx-panel-2);
+}
+
+.tier-champ-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hx-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.col-tier {
+  display: flex;
+  justify-content: center;
+}
+
+.tier-badge-sm {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  clip-path: polygon(0 0, 100% 0, 100% 74%, 50% 100%, 0 74%);
+  color: #0b111a;
+}
+
+.col-wr,
+.col-pr,
+.col-br {
+  font-family: monospace;
+  font-size: 11px;
+  text-align: right;
+}
+
+.col-wr {
+  font-weight: 700;
+  color: var(--hx-text);
+}
+
+.col-pr {
+  color: #38bdf8;
+  font-weight: 600;
+}
+
+.col-br {
+  color: var(--hx-text-dim);
 }
 
 /* 状态占位 */
