@@ -256,6 +256,41 @@ describe('lookupPlayer', () => {
     expect(result.error).toContain('游戏客户端');
   });
 
+  it('搜人响应里没带段位明细时,优先走官方 /lol-ranked/v1/ranked-stats/{puuid} 补齐段位与徽章', async () => {
+    const seen: { url: string; params?: unknown }[] = [];
+    const client = fakeClient(
+      {
+        '/lol-summoner/v1/summoners/17785561676': { puuid: 'puuid-1', summonerId: 17785561676 },
+        '/lol-ranked/v1/ranked-stats/puuid-1': {
+          queues: [
+            {
+              queueType: 'RANKED_SOLO_5x5',
+              tier: 'EMERALD',
+              division: 'III',
+              wins: 299,
+              losses: 290,
+              leaguePoints: 15,
+              highestTier: 'EMERALD',
+              highestDivision: 'I',
+              previousSeasonEndTier: 'GOLD',
+              previousSeasonEndDivision: 'II'
+            }
+          ]
+        }
+      },
+      seen
+    );
+
+    const result = await lookupPlayer(client, '17785561676');
+
+    expect(result.ranked).toHaveLength(1);
+    expect(result.ranked[0].wins).toBe(299);
+    expect(result.ranked[0].highestDisplay).toBe('流光翡翠 I');
+    expect(result.ranked[0].previousSeasonDisplay).toBe('荣耀黄金 II');
+    expect(result.rankedDisplay).toBe('流光翡翠 III');
+    expect(seen.some((s) => s.url === '/lol-ranked/v1/ranked-stats/puuid-1')).toBe(true);
+  });
+
   it('搜人响应里没带段位明细时,再去 by-puuid 端点补一次', async () => {
     const seen: { url: string; params?: unknown }[] = [];
     const client = fakeClient(
@@ -273,6 +308,63 @@ describe('lookupPlayer', () => {
     expect(result.ranked).toHaveLength(1);
     expect(result.ranked[0].wins).toBe(8);
     expect(seen.some((s) => s.url.includes('/lol-ranked/'))).toBe(true);
+  });
+
+  it('查别人时客户端返回 losses: 0 会标记 lossesHidden 并清零假胜率', async () => {
+    const client = fakeClient({
+      '/lol-summoner/v1/summoners/17738735282': { puuid: 'other-puuid', summonerId: 17738735282 },
+      '/lol-ranked/v1/ranked-stats/other-puuid': {
+        queues: [
+          {
+            queueType: 'RANKED_SOLO_5x5',
+            tier: 'DIAMOND',
+            division: 'II',
+            wins: 1066,
+            losses: 0,
+            leaguePoints: 64
+          }
+        ]
+      }
+    });
+
+    const result = await lookupPlayer(client, '17738735282', 'my-puuid');
+
+    expect(result.isSelf).toBe(false);
+    expect(result.ranked).toHaveLength(1);
+    expect(result.ranked[0].wins).toBe(1066);
+    expect(result.ranked[0].lossesHidden).toBe(true);
+    expect(result.ranked[0].winrate).toBe(0);
+  });
+
+  it('查自己时优先走 /lol-ranked/v1/current-ranked-stats 拿完整胜负', async () => {
+    const seen: { url: string; params?: unknown }[] = [];
+    const client = fakeClient(
+      {
+        '/lol-summoner/v1/summoners/17785561676': { puuid: 'my-puuid', summonerId: 17785561676 },
+        '/lol-ranked/v1/current-ranked-stats': {
+          queues: [
+            {
+              queueType: 'RANKED_SOLO_5x5',
+              tier: 'EMERALD',
+              division: 'III',
+              wins: 299,
+              losses: 290,
+              leaguePoints: 15
+            }
+          ]
+        }
+      },
+      seen
+    );
+
+    const result = await lookupPlayer(client, '17785561676', 'my-puuid');
+
+    expect(result.isSelf).toBe(true);
+    expect(result.ranked).toHaveLength(1);
+    expect(result.ranked[0].wins).toBe(299);
+    expect(result.ranked[0].losses).toBe(290);
+    expect(result.ranked[0].lossesHidden).toBeUndefined();
+    expect(seen.some((s) => s.url === '/lol-ranked/v1/current-ranked-stats')).toBe(true);
   });
 
   it('客户端回空对象时不当成查到了', async () => {

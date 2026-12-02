@@ -49,7 +49,11 @@
     <template v-if="profile">
       <PlayerProfileHeader :profile="profile" @copy="copyId" />
 
-      <PlayerRankedTable v-if="profile.ranked.length > 0" :entries="profile.ranked" />
+      <PlayerRankedTable
+        v-if="profile.ranked.length > 0"
+        :entries="profile.ranked"
+        :is-self="profile.isSelf"
+      />
     </template>
 
     <PlayerScoreCard v-if="scoreSummary.games > 0" :summary="scoreSummary" />

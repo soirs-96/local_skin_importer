@@ -215,6 +215,8 @@ export interface RuneCatalog {
 
 export interface ApplyRunePagePayload {
   championName: string;
+  /** 基石符文中文名（如「余震」「征服者」），用于命名符文页 */
+  keystoneName?: string;
   primaryStyleId: number;
   subStyleId: number;
   selectedPerkIds: number[];

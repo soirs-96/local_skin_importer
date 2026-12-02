@@ -10,6 +10,7 @@ import { matchTaskRunner } from './match/matchTaskRunner';
 import { lobbyService } from './lobby/service';
 import { readAutoAcceptPrefs } from './autoAcceptState';
 import { settlementWindow } from './settlementWindow';
+import { inGameQuickChatService } from './inGameQuickChat';
 
 // 自定义协议要先登记成特权协议,这一步必须发生在 app ready 之前
 registerIconScheme();
@@ -116,6 +117,7 @@ app.whenReady().then(() => {
   const autoAcceptPrefs = readAutoAcceptPrefs();
   autoAcceptService.setDelay(autoAcceptPrefs.delaySeconds);
   if (autoAcceptPrefs.enabled) autoAcceptService.setEnabled(true);
+  inGameQuickChatService.start();
   createWindow();
 
   app.on('activate', () => {
@@ -130,6 +132,7 @@ app.on('window-all-closed', () => {
 // 退出前先把大厅连接关掉 —— 让服务端立刻把人从在线名单里摘掉,
 // 而不是等它自己发现 TCP 断了(最坏要等 presence 的 90 秒 TTL)。
 app.on('before-quit', () => {
+  inGameQuickChatService.stop();
   settlementWindow.destroy();
   lobbyService.stop();
 });

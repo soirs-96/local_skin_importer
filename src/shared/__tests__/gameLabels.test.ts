@@ -93,8 +93,9 @@ describe('gameTitle', () => {
     expect(gameTitle(999, 420)).toBe('单双排');
   });
 
-  it('地图和队列同名就只显示一次', () => {
-    expect(gameTitle(12, 450)).toBe('大乱斗');
+  it('极地大乱斗和海克斯大乱斗明确区分', () => {
+    expect(gameTitle(12, 450)).toBe('极地大乱斗');
+    expect(gameTitle(12, 2400)).toBe('海克斯大乱斗');
   });
 
   it('地图和队列不同就两个都显示', () => {
@@ -103,10 +104,6 @@ describe('gameTitle', () => {
 
   it('给了队列串就以队列串为准', () => {
     expect(gameTitle(11, 440, 'RANKED_FLEX_SR')).toBe('召唤师峡谷 · 灵活排位');
-  });
-
-  it('大乱斗的普通匹配就只显示地图名', () => {
-    expect(gameTitle(12, 2400)).toBe('大乱斗');
   });
 });
 
@@ -249,16 +246,18 @@ describe('lcuPhaseLabel', () => {
 describe('lcuGameModeLabel / isAramMode', () => {
   it('客户端的模式串认得', () => {
     expect(lcuGameModeLabel('CLASSIC')).toBe('召唤师峡谷');
-    expect(lcuGameModeLabel('ARAM')).toBe('大乱斗');
+    expect(lcuGameModeLabel('ARAM')).toBe('极地大乱斗');
+    expect(lcuGameModeLabel('KIWI')).toBe('海克斯大乱斗');
   });
 
   it('认不出来的模式给空串', () => {
     expect(lcuGameModeLabel('TUTORIAL')).toBe('');
   });
 
-  it('只有大乱斗算大乱斗', () => {
+  it('极地大乱斗与海克斯大乱斗都算大乱斗模式', () => {
     expect(isAramMode('ARAM')).toBe(true);
     expect(isAramMode('aram')).toBe(true);
+    expect(isAramMode('KIWI')).toBe(true);
     expect(isAramMode('CLASSIC')).toBe(false);
   });
 });
@@ -308,8 +307,9 @@ describe('gameModeName', () => {
     ).toBe('召唤师峡谷 · 灵活排位');
   });
 
-  it('大乱斗只有一个名字', () => {
-    expect(gameModeName({ mapId: 12, queueId: 450, gameMode: 'KIWI' })).toBe('大乱斗');
+  it('极地大乱斗与海克斯大乱斗区分显示', () => {
+    expect(gameModeName({ mapId: 12, queueId: 450, gameMode: 'ARAM' })).toBe('极地大乱斗');
+    expect(gameModeName({ mapId: 12, queueId: 2400, gameMode: 'KIWI' })).toBe('海克斯大乱斗');
   });
 
   it('认不出来就空着', () => {

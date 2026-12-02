@@ -12,8 +12,7 @@
       <span class="spacer" />
       <el-button size="small" text class="hx-gold" @click="openContact">联系我们</el-button>
       <el-button size="small" text class="hx-gold" :title="themeTitle" @click="toggleTheme">
-        <span class="hx-diamond" />
-        <span>{{ mode === 'dark' ? '日间' : '夜间' }}</span>
+        <span>{{ mode === 'dark' ? '日间模式' : '夜间模式' }}</span>
       </el-button>
       <el-button size="small" text class="hx-gold" @click="openConsole">开发日志</el-button>
     </header>
@@ -50,8 +49,7 @@
 
           <div class="foot-actions">
             <el-button size="small" text class="hx-gold" :title="themeTitle" @click="toggleTheme">
-              <span class="hx-diamond" />
-              <span>{{ mode === 'dark' ? '日间' : '夜间' }}</span>
+              {{ mode === 'dark' ? '日间模式' : '夜间模式' }}
             </el-button>
             <el-button
               size="small"
@@ -73,7 +71,7 @@
             >
               退出登录
             </el-button>
-            <el-button v-else size="small" text class="hx-gold" @click="goLogin">登录</el-button>
+            <el-button v-else size="small" text class="hx-gold" @click="goLogin">登录账号</el-button>
           </div>
         </div>
       </aside>
@@ -360,21 +358,20 @@ watch(
   color: var(--hx-text-dim);
 }
 .foot-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2px 6px;
   margin-top: 2px;
 }
 /*
  * Element Plus 给按钮留了 11px 横向内边距,相邻按钮之间还有 12px 左边距 ——
- * 侧边栏只有 212px,三个按钮按默认样式必然撑出去。改成紧凑样式,
- * 放不下就换行,不许溢出到主区域上。
+ * 统一改为两列左对齐的紧凑四字按钮,视觉整齐且不溢出侧边栏。
  */
 .foot-actions :deep(.el-button) {
   margin-left: 0;
   padding: 3px 6px;
   font-size: 12px;
+  justify-content: flex-start;
 }
 .spacer {
   flex: 1;

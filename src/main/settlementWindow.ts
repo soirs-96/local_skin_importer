@@ -10,16 +10,17 @@ import {
 } from '../shared/skinPicker';
 
 /**
- * 对局伴侣副窗口(集成「大厅备战」「AI 推荐」「选皮推荐」「局末打分」4 个全生命周期标签页 + 加载期战力透视 + Mini 悬浮球模式)。
+ * 对局伴侣副窗口(集成「大厅备战」「战绩OB」「BP 教练」「选皮推荐」「局末打分」5 个全生命周期标签页 + Mini 悬浮球模式)。
  *
  * 独立于主窗口的轻量无边框卡片窗:
  * - 大厅 / 空闲(`idle` / `lobby`):手动打开或客户端刚连上时默认停留在「大厅备战」;
- * - 进入选人阶段且尚未锁定英雄(`champ_select` && `!locked`):不抢焦点(`showInactive`)自动弹出并切至「AI 推荐」;
+ * - 进入选人阶段(禁用/未出阵容):不抢焦点(`showInactive`)自动弹出并切至「战绩OB」查看我方 5 人;
+ * - 双方开始选人且尚未锁定:自动切换至「BP 教练」;
  * - 选人阶段锁定英雄(`champ_select` && `locked`):自动展开(若处于悬浮球)并无缝切换至「选皮推荐」;
- * - 读条加载期(`GameStart` / `InProgress` 且尚无 2999 `gameTime > 0`):保持打开展示「本局战力透视」十人卡片;
- * - 正式进入对局(检测到 2999 `gameTime > 0`):立刻自动关闭释放进程与画面视野(保留 30s 局末保护期);
+ * - 读条加载期与正式对局(`GameStart` / `InProgress` / `in_game`):切至「战绩OB」常驻保留「本局战力透视」十人卡片,
+ *   不再进图自动隐藏,由玩家随时查看或手动折叠为 Mini 悬浮球;
  * - 对局结束(`settlement`):自动展开并切到「局末打分」;
- * - Mini 悬浮球模式:支持一键折叠为 56×56 边缘贴靠圆球,点击或触发选人锁定/局末结算自动恢复 460×620 卡片。
+ * - Mini 悬浮球模式:支持一键折叠为 56×56 边缘贴靠圆球,点击或触发选人锁定/局末结算自动恢复完整卡片。
  */
 
 export const SETTLEMENT_WINDOW_WIDTH = 520;
@@ -421,32 +422,29 @@ class SettlementWindowManager {
 
   /**
    * 跟随完整对局快照自动编排副窗口全生命周期:
-   * - 正式进入对局(检测到 2999 `gameTime > 0`):立刻自动隐藏关闭,严格零遮挡(保留局末 30s 保护期);
-   * - 读条加载期(`GameStart` / `InProgress` 且尚无 2999 `gameTime > 0`):保持/弹出副窗口展示「本局战力透视」;
+   * - 读条加载期与正式对局(`GameStart` / `InProgress` / `in_game`):不自动隐藏,每局首次进入时
+   *   自动切至「战绩OB」(保留本局敌我十人战力透视),玩家可随时查看或手动折叠/关闭(保留局末 30s 保护期);
    * - 大厅/空闲(`idle` / `lobby`):客户端刚连上时默认落位「大厅备战」;
-   * - 选人未锁定英雄(`champ_select` && `!locked`):首次进入本轮选人时以不抢焦点方式弹出「AI 推荐」;
+   * - 选人禁用/未出阵容:首次进入本轮选人时以不抢焦点方式弹出「战绩OB」;
+   * - 选人双方开始出阵容且未锁定:自动切至「BP 教练」;
    * - 选人已锁定英雄(`champ_select` && `locked`):自动展开并无缝切换至「选皮推荐」(每个锁定英雄只切一次)。
    */
   handleMatchSnapshot(snapshot: MatchSnapshot): void {
-    if (isLiveInGameSnapshot(snapshot)) {
-      this.poppedLoadingScout = false;
-      this.poppedAllyScoutForChampSelect = false;
-      this.poppedAiForChampSelect = false;
-      this.poppedSkinPickerChampId = 0;
-      this.handleMatchState('in_game');
-      return;
-    }
+    const inLiveGame = isLiveInGameSnapshot(snapshot);
+    const inLoading = isLoadingPhaseSnapshot(snapshot);
 
-    if (isLoadingPhaseSnapshot(snapshot)) {
-      // 仍在读条加载期(哪怕 2999 刚吐出 gameTime=0 初始帧)不把 lastMatchState 记成 'in_game',
-      // 确保正式进入峡谷(gameTime > 0)时边沿检测 `prev !== 'in_game'` 必然触发零遮挡关闭。
-      this.lastMatchState = 'lobby';
+    if (inLoading || inLiveGame) {
+      this.lastMatchState = inLiveGame ? 'in_game' : snapshot.state;
       this.poppedAllyScoutForChampSelect = false;
       this.poppedAiForChampSelect = false;
       this.poppedSkinPickerChampId = 0;
-      if (!this.poppedLoadingScout) {
+
+      const inSettlementGrace =
+        this.activeTab === 'settlement' &&
+        Date.now() - this.lastSettlementOpenedAt < POST_SETTLEMENT_GRACE_MS;
+      if (!inSettlementGrace && !this.poppedLoadingScout) {
         this.poppedLoadingScout = true;
-        this.open({ focus: false });
+        this.open({ focus: false, tab: 'ally-scout' });
       }
       return;
     }
@@ -483,10 +481,9 @@ class SettlementWindowManager {
   /**
    * 跟随对局阶段自动编排副窗口隐藏与默认落位:
    * - 客户端刚连上(`null`/`idle` → `lobby`):默认落位「大厅备战」(不打断局末打分);
-   * - 进入对局(`!in_game → in_game`):自动关闭副窗口(既不遮挡画面,也释放对局期间的渲染进程内存);
-   *   使用边沿检测 + 局末保护期,避免水晶爆炸那几秒残留的 2999 端口把刚弹出的打分窗误关;
-   * - 离开选人(`champ_select → 非 champ_select`):若当前停在「AI 推荐」或「选皮推荐」标签
-   *   (如有人秒退回到大厅),立刻收起副窗口并将下次打开默认标签重置为「大厅备战」。
+   * - 进入对局(`in_game`):不再自动关闭副窗口,保留「战绩OB」供玩家随时查看本局战力透视;
+   * - 选人秒退回到大厅/空闲(`champ_select → lobby/idle`):若当前停在选人相关标签,
+   *   收起副窗口并将下次打开默认标签重置为「大厅备战」。
    */
   handleMatchState(state: MatchState): void {
     const prev = this.lastMatchState;
@@ -498,20 +495,13 @@ class SettlementWindowManager {
       this.poppedSkinPickerChampId = 0;
     }
 
-    if (prev !== 'in_game' && state === 'in_game') {
-      if (
-        this.activeTab === 'settlement' &&
-        Date.now() - this.lastSettlementOpenedAt < POST_SETTLEMENT_GRACE_MS
-      ) {
-        return;
-      }
-      this.close();
+    if (state === 'in_game') {
       return;
     }
 
     if (
       prev === 'champ_select' &&
-      state !== 'champ_select' &&
+      (state === 'lobby' || state === 'idle') &&
       (this.activeTab === 'skin-picker' ||
         this.activeTab === 'ai-recommend' ||
         this.activeTab === 'ally-scout')

@@ -1,7 +1,7 @@
 <template>
   <div v-if="view" class="settlement">
-    <!-- 皮肤 -->
-    <div class="skin-block">
+    <!-- 顶部合并卡：皮肤图 + 名称/稀有度 + 本局战绩一行收口 -->
+    <div class="hero-card">
       <div class="skin-art">
         <img
           v-if="skinImage && !imageBroken"
@@ -11,10 +11,19 @@
         />
         <span v-else class="skin-art--empty">无图</span>
       </div>
+
       <div class="skin-meta">
-        <span class="skin-name">{{ skinName }}</span>
-        <span v-if="rarity" class="skin-rarity">{{ rarity }}</span>
-        <span v-if="chromaNote" class="skin-chroma">{{ chromaNote }}</span>
+        <div class="skin-title-row">
+          <span class="skin-name">{{ skinName }}</span>
+          <span v-if="rarity" class="skin-rarity">{{ rarity }}</span>
+          <span v-if="chromaNote" class="skin-chroma">{{ chromaNote }}</span>
+        </div>
+
+        <div v-if="battleLine" class="battle-line">
+          <span class="battle-badge">本局</span>
+          <span class="battle-text">{{ battleLine }}</span>
+        </div>
+
         <span v-if="fallbackNote" class="skin-unknown">{{ fallbackNote }}</span>
         <span v-else-if="!view.usedSkin.riotSkinId" class="skin-unknown">
           未识别到具体皮肤 —— 这一局用的哪款皮肤没读出来
@@ -25,41 +34,38 @@
       </div>
     </div>
 
-    <!-- 本局战绩 -->
-    <div v-if="battleLine" class="battle">
-      <span class="hx-label">本局</span>
-      <span class="battle-text">{{ battleLine }}</span>
-    </div>
-
-    <!-- 现有评分 -->
-    <div class="section">
-      <div class="section-head">
-        <span class="hx-label">现有评分</span>
-        <span v-if="hasStats" class="stat-count">{{ view.stats?.totalCount }} 人评过</span>
-      </div>
-      <div v-if="hasStats" class="stat-block">
+    <!-- 现有评分：左侧大号总分 + 右侧四维 2×2 紧凑矩阵 -->
+    <div v-if="hasStats" class="stat-card">
+      <div class="stat-summary">
         <div class="stat-total">
           <span class="stat-score">{{ totalTen }}</span>
           <span class="stat-tier" :style="{ color: tierColor }">{{ tierLabel }}</span>
         </div>
-        <div class="stat-dims">
-          <span v-for="dim in avgDims" :key="dim.key" class="stat-dim">
-            <span class="dim-label">{{ dim.label }}</span>
-            <span class="dim-value">{{ dim.value }}</span>
-          </span>
+        <span class="stat-count">现有评分 · {{ view.stats?.totalCount }} 人评过</span>
+      </div>
+
+      <div class="stat-dims">
+        <div v-for="dim in avgDims" :key="dim.key" class="stat-dim">
+          <span class="dim-label">{{ dim.label }}</span>
+          <span class="dim-value">{{ dim.value }}</span>
         </div>
       </div>
-      <p v-else class="empty-text">还没有人评分</p>
     </div>
 
-    <!-- 打分 -->
-    <div v-if="canRate" class="section">
+    <div v-else class="stat-empty">
+      <span class="hx-label">现有评分</span>
+      <span class="empty-text">还没有人评分，来做第一个鉴赏官</span>
+    </div>
+
+    <!-- 给它打分：2×2 四维星级网格 + 锐评输入框 + 底部操作栏 -->
+    <div v-if="canRate" class="rate-section">
       <div class="section-head">
         <span class="hx-label">给它打分</span>
-        <span v-if="view.myRating" class="rated-hint">你已打过,再提交会覆盖</span>
+        <span v-if="view.myRating" class="rated-hint">你已打过，再提交会覆盖</span>
       </div>
-      <div class="rate-list">
-        <div v-for="dim in RATING_DIMENSIONS" :key="dim.key" class="rate-row">
+
+      <div class="rate-grid">
+        <div v-for="dim in RATING_DIMENSIONS" :key="dim.key" class="rate-cell">
           <span class="rate-label">{{ dim.label }}</span>
           <el-rate
             v-model="ratings[dim.key]"
@@ -70,15 +76,18 @@
           />
         </div>
       </div>
+
       <el-input
         v-model="content"
         type="textarea"
         :rows="3"
         :maxlength="500"
+        resize="none"
         show-word-limit
         placeholder="写满 20 字锐评可同步至小程序精选区并获 +50 EXP（可选）"
         class="content-input"
       />
+
       <p v-if="curatedProgressHint" class="curated-hint" :class="{ 'is-ready': curatedReady }">
         {{ curatedProgressHint }}
       </p>
@@ -92,6 +101,7 @@
         <span class="success-diamond" />
         <span class="success-text">{{ submitSuccess.message }}</span>
       </div>
+
       <div class="actions">
         <el-button class="later-btn" text @click="emit('close')">稍后再评</el-button>
         <el-button class="submit-btn" type="primary" :loading="submitting" @click="onSubmit">
@@ -231,10 +241,10 @@ const fallbackNote = computed<string>(() => {
   const view = props.view;
   if (!view) return '';
   if (view.usedSkin.source === 'champion-default') {
-    return '没认出具体哪款皮肤,先按这个英雄的默认皮肤记';
+    return '没认出具体哪款皮肤，先按这个英雄的默认皮肤记';
   }
   if (view.skinFallback) {
-    return '站内还没有这款皮肤,先按这个英雄的默认皮肤记';
+    return '站内还没有这款皮肤，先按这个英雄的默认皮肤记';
   }
   return '';
 });
@@ -328,7 +338,7 @@ const blockedReason = computed<string>(() => {
   const view = props.view;
   if (!view) return '';
   if (!view.loggedIn) return '用同步码登录后才能打分';
-  if (!view.usedSkin.riotSkinId) return '没识别到具体皮肤,这一局没法打分';
+  if (!view.usedSkin.riotSkinId) return '没识别到具体皮肤，这一局没法打分';
   if (!view.skin) return '这款皮肤还不在皮肤鉴赏目录里';
   return '';
 });
@@ -356,7 +366,7 @@ async function onSubmit(): Promise<void> {
       content: typed === '' ? undefined : typed
     });
     if (typed !== '' && !result.savedContent) {
-      contentWarn.value = '星级分已经存上了,但评价文字没存上 —— 后端只放行桌面端/管理员账号的文字';
+      contentWarn.value = '星级分已经存上了，但评价文字没存上 —— 后端只放行桌面端/管理员账号的文字';
       return;
     }
     const savedLen = (result.savedContent ?? '').trim().length;
@@ -380,150 +390,280 @@ async function onSubmit(): Promise<void> {
 .settlement {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
-.skin-block {
+
+/* 顶部合并卡片：皮肤信息 + 本局战绩 */
+.hero-card {
   display: flex;
-  gap: 14px;
-  align-items: flex-start;
-}
-.skin-art {
-  width: 74px;
-  height: 74px;
-  flex-shrink: 0;
-  border: 1px solid var(--hx-line);
+  align-items: center;
+  gap: 12px;
+  padding: 9px 11px;
   background: var(--hx-panel-2);
+  border: 1px solid var(--hx-line);
+}
+
+.skin-art {
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  border: 1px solid var(--hx-line-strong);
+  background: var(--hx-panel-3);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
 }
+
 .skin-art img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+
 .skin-art--empty {
   font-size: 11px;
   color: var(--hx-text-faint);
 }
+
 .skin-meta {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  min-width: 0;
 }
+
+.skin-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
 .skin-name {
-  font-size: 16px;
-  color: var(--hx-gold);
-  letter-spacing: 0.04em;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--hx-gold-bright);
+  letter-spacing: 0.03em;
+  line-height: 1.25;
 }
+
 .skin-rarity {
-  font-size: 11px;
-  color: var(--hx-text-dim);
+  font-size: 10px;
+  color: var(--hx-gold);
+  padding: 1px 6px;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-tint-gold-faint);
+  line-height: 1.3;
 }
+
 .skin-chroma {
-  font-size: 11px;
-  color: var(--hx-blue);
-  letter-spacing: 0.04em;
+  font-size: 10px;
+  color: var(--hx-blue-bright);
+  padding: 1px 6px;
+  border: 1px solid var(--hx-tint-blue-mid);
+  background: var(--hx-tint-blue-faint);
+  line-height: 1.3;
 }
+
+.battle-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.battle-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--hx-text-faint);
+  padding: 0 5px;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-inset);
+  line-height: 1.5;
+}
+
+.battle-text {
+  color: var(--hx-text-regular);
+  font-family: monospace;
+  font-variant-numeric: tabular-nums;
+}
+
 .skin-unknown {
   font-size: 11px;
   color: var(--hx-text-faint);
-  line-height: 1.6;
+  line-height: 1.4;
 }
-.battle {
+
+/* 现有评分：横向左右分栏 */
+.stat-card {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
+  gap: 14px;
+  padding: 9px 12px;
   background: var(--hx-panel-2);
   border: 1px solid var(--hx-line);
 }
-.battle-text {
-  font-size: 13px;
-  color: var(--hx-text-regular);
-}
-.section {
-  border-top: 1px solid var(--hx-line);
-  padding-top: 12px;
-}
-.section-head {
+
+.stat-summary {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 14px;
+  border-right: 1px solid var(--hx-line-soft);
+  flex-shrink: 0;
+  min-width: 118px;
 }
-.stat-count {
-  font-size: 11px;
-  color: var(--hx-text-faint);
-}
-.stat-block {
-  padding: 10px 12px;
-  background: var(--hx-panel-2);
-  border: 1px solid var(--hx-line);
-}
+
 .stat-total {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
 }
+
 .stat-score {
   font-size: 24px;
-  color: var(--hx-gold);
-  letter-spacing: 0.04em;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--hx-gold-bright);
+  font-family: monospace;
 }
+
 .stat-tier {
   font-size: 13px;
+  font-weight: 600;
 }
+
+.stat-count {
+  font-size: 10px;
+  color: var(--hx-text-faint);
+}
+
 .stat-dims {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin-top: 8px;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
 }
+
 .stat-dim {
   display: flex;
   align-items: baseline;
+  justify-content: space-between;
   gap: 6px;
 }
+
 .dim-label {
   font-size: 11px;
   color: var(--hx-text-faint);
 }
+
 .dim-value {
-  font-size: 13px;
+  font-size: 12px;
+  font-family: monospace;
+  font-weight: 600;
   color: var(--hx-text-regular);
 }
-.rate-list {
+
+.stat-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--hx-panel-2);
+  border: 1px solid var(--hx-line);
+}
+
+.empty-text {
+  margin: 0;
+  font-size: 11px;
+  color: var(--hx-text-faint);
+}
+
+/* 给它打分区域 */
+.rate-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 9px;
+  padding-top: 2px;
 }
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rated-hint {
+  font-size: 11px;
+  color: var(--hx-text-faint);
+}
+
+/* 2×2 四维打分网格，把原本 4 行纵向高度直接压半 */
+.rate-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.rate-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--hx-panel-2);
+  border: 1px solid var(--hx-line);
+}
+
+.rate-label {
+  font-size: 12px;
+  color: var(--hx-text-dim);
+  white-space: nowrap;
+}
+
+.rate-stars {
+  --el-rate-fill-color: var(--hx-gold);
+  --el-rate-icon-color: var(--hx-text-disabled);
+  --el-rate-icon-size: 16px;
+  --el-rate-icon-margin: 3px;
+  height: 20px;
+}
+
 .content-input {
   --el-textarea-bg-color: var(--hx-inset);
   --el-textarea-text-color: var(--hx-text);
   --el-border-color: var(--hx-line-strong);
 }
-.submit-warn {
-  margin: 10px 0 0;
-  font-size: 12px;
-  color: var(--hx-gold);
-  line-height: 1.6;
-}
+
 .curated-hint {
-  margin: 6px 0 0;
+  margin: -3px 0 0;
   font-size: 11px;
   color: var(--hx-text-faint);
   line-height: 1.4;
 }
+
 .curated-hint.is-ready {
   color: var(--hx-blue-bright);
 }
+
+.submit-error {
+  margin: 0;
+  font-size: 11px;
+  color: var(--hx-danger);
+}
+
+.submit-warn {
+  margin: 0;
+  font-size: 11px;
+  color: var(--hx-gold);
+  line-height: 1.5;
+}
+
 .submit-success {
-  margin-top: 10px;
-  padding: 8px 10px;
+  padding: 7px 10px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -531,8 +671,9 @@ async function onSubmit(): Promise<void> {
   background: var(--hx-tint-blue-faint);
   color: var(--hx-blue-bright);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
+
 .submit-success.is-curated {
   border-color: var(--hx-gold-bright);
   background: linear-gradient(
@@ -542,8 +683,9 @@ async function onSubmit(): Promise<void> {
   );
   color: var(--hx-gold-bright);
   font-weight: 600;
-  box-shadow: 0 0 14px var(--hx-gold-glow);
+  box-shadow: 0 0 12px var(--hx-gold-glow);
 }
+
 .success-diamond {
   width: 6px;
   height: 6px;
@@ -551,60 +693,38 @@ async function onSubmit(): Promise<void> {
   background: currentColor;
   flex-shrink: 0;
 }
+
 .success-text {
   min-width: 0;
 }
-.rate-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.rate-label {
-  font-size: 13px;
-  color: var(--hx-text-dim);
-  width: 66px;
-  flex-shrink: 0;
-}
-.rate-stars {
-  --el-rate-fill-color: var(--hx-gold);
-  --el-rate-icon-color: var(--hx-text-disabled);
-}
-.rated-hint {
-  font-size: 11px;
-  color: var(--hx-text-faint);
-}
-.submit-error {
-  margin: 10px 0 0;
-  font-size: 12px;
-  color: var(--hx-danger);
-}
+
 .actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 2px;
 }
+
 .submit-btn {
   --el-button-bg-color: var(--hx-blue);
   --el-button-border-color: var(--hx-blue);
   --el-button-hover-bg-color: var(--hx-blue-bright);
   --el-button-hover-border-color: var(--hx-blue-bright);
 }
+
 .later-btn {
   color: var(--hx-gold);
 }
-.empty-text {
-  margin: 0;
-  font-size: 12px;
-  color: var(--hx-text-faint);
-}
+
 .blocked-block {
-  border-top: 1px solid var(--hx-line);
-  padding-top: 12px;
+  padding: 12px;
+  background: var(--hx-panel-2);
+  border: 1px solid var(--hx-line);
 }
+
 .blocked-text {
-  margin: 0;
+  margin: 0 0 10px;
   font-size: 12px;
   color: var(--hx-text-faint);
 }

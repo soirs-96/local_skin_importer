@@ -34,13 +34,30 @@ function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0;
 }
 
+function isValidTier(tier: string): boolean {
+  const upper = tier.trim().toUpperCase();
+  return Boolean(upper) && upper !== 'NONE' && upper !== 'NA' && upper !== 'UNRANKED';
+}
+
+function formatOptionalTier(tier: string, division: string): string {
+  if (!isValidTier(tier)) return '';
+  const div = division.trim().toUpperCase();
+  const cleanDiv = div === 'NA' || div === 'NONE' ? '' : div;
+  return formatRankDisplay(tier, cleanDiv);
+}
+
 export function parseRankedEntries(raw: unknown): RankedEntry[] {
   let queues: unknown[];
   if (Array.isArray(raw)) {
     queues = raw;
   } else if (isRecord(raw)) {
-    const inner = raw.queues;
-    queues = Array.isArray(inner) ? inner : [];
+    if (Array.isArray(raw.queues)) {
+      queues = raw.queues;
+    } else if (isRecord(raw.queueMap)) {
+      queues = Object.values(raw.queueMap);
+    } else {
+      queues = [];
+    }
   } else {
     queues = [];
   }
@@ -49,12 +66,18 @@ export function parseRankedEntries(raw: unknown): RankedEntry[] {
   for (const q of queues) {
     if (!isRecord(q)) continue;
     const tier = str(q.tier);
-    if (!tier) continue;
+    if (!isValidTier(tier)) continue;
     // 新客户端用 division,老客户端用 rank
-    const division = str(q.division) || str(q.rank);
+    const rawDiv = str(q.division) || str(q.rank);
+    const division = rawDiv.toUpperCase() === 'NA' || rawDiv.toUpperCase() === 'NONE' ? '' : rawDiv;
     const wins = num(q.wins);
     const losses = num(q.losses);
     const total = wins + losses;
+    const highestDisplay = formatOptionalTier(str(q.highestTier), str(q.highestDivision));
+    const previousSeasonDisplay = formatOptionalTier(
+      str(q.previousSeasonEndTier),
+      str(q.previousSeasonEndDivision)
+    );
     out.push({
       queueType: str(q.queueType),
       tier,
@@ -63,7 +86,9 @@ export function parseRankedEntries(raw: unknown): RankedEntry[] {
       wins,
       losses,
       display: formatRankDisplay(tier, division),
-      winrate: total > 0 ? wins / total : 0
+      winrate: total > 0 ? wins / total : 0,
+      ...(highestDisplay ? { highestDisplay } : {}),
+      ...(previousSeasonDisplay ? { previousSeasonDisplay } : {})
     });
   }
   return out;
@@ -134,7 +159,10 @@ export async function getRankedEntriesByPuuid(
 ): Promise<RankedEntry[]> {
   if (!puuid) return [];
 
+  // Riot LCU 官方按 puuid 查排位明细的真实路径是 `/lol-ranked/v1/ranked-stats/{puuid}`（无 by-puuid 段），
+  // 放在第一位保证秒命中；旧/衍生路径保留兜底。
   const rankedPaths = [
+    `/lol-ranked/v1/ranked-stats/${puuid}`,
     `/lol-ranked/v1/ranked-stats/by-puuid/${puuid}`,
     `/lol-ranked/v2/ranked-stats/by-puuid/${puuid}`,
     `/lol-ranked/v5/ranked-stats/by-puuid/${puuid}`,
@@ -175,6 +203,7 @@ export async function getRankedEntries(
   const candidates: string[] = ['/lol-ranked/v1/current-ranked-stats'];
   if (puuid) {
     candidates.push(
+      `/lol-ranked/v1/ranked-stats/${puuid}`,
       `/lol-ranked/v1/ranked-stats/by-puuid/${puuid}`,
       `/lol-ranked/v2/ranked-stats/by-puuid/${puuid}`,
       `/lol-ranked/v5/ranked-stats/by-puuid/${puuid}`,

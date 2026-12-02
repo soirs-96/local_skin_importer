@@ -12,8 +12,11 @@ describe('matchModeKey', () => {
     expect(matchModeKey({ mapId: 11, queueId: 2400 })).toBe('normal');
   });
 
-  it('大乱斗按地图认,不靠队列号', () => {
+  it('嚎哭深渊明确区分极地大乱斗与海克斯大乱斗', () => {
     expect(matchModeKey({ mapId: 12, queueId: 450 })).toBe('aram');
+    expect(matchModeLabel({ mapId: 12, queueId: 450 })).toBe('极地大乱斗');
+    expect(matchModeKey({ mapId: 12, queueId: 2400 })).toBe('hextech_aram');
+    expect(matchModeLabel({ mapId: 12, queueId: 2400 })).toBe('海克斯大乱斗');
     expect(matchModeKey({ mapId: 12, queueId: 9999 })).toBe('aram');
   });
 

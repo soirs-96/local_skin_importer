@@ -47,11 +47,12 @@ describe('teamBoard helpers', () => {
     expect(isRemakeGame({ durationS: 0 })).toBe(false);
   });
 
-  it('按队列和地图返回紧凑队列标签', () => {
-    expect(compactQueueLabel({ queueId: 420, mapId: 11, gameMode: 'KIWI' })).toBe('单排/双排');
-    expect(compactQueueLabel({ queueId: 440, mapId: 11, gameMode: 'KIWI' })).toBe('灵活排位');
-    expect(compactQueueLabel({ queueId: 450, mapId: 12, gameMode: 'KIWI' })).toBe('极地大乱斗');
-    expect(compactQueueLabel({ queueId: 2400, mapId: 11, gameMode: 'KIWI' })).toBe('匹配模式');
+  it('按队列和地图返回紧凑队列标签（区分极地大乱斗与海克斯大乱斗）', () => {
+    expect(compactQueueLabel({ queueId: 420, mapId: 11, gameMode: 'CLASSIC' })).toBe('单排/双排');
+    expect(compactQueueLabel({ queueId: 440, mapId: 11, gameMode: 'CLASSIC' })).toBe('灵活排位');
+    expect(compactQueueLabel({ queueId: 450, mapId: 12, gameMode: 'ARAM' })).toBe('极地大乱斗');
+    expect(compactQueueLabel({ queueId: 2400, mapId: 12, gameMode: 'KIWI' })).toBe('海克斯大乱斗');
+    expect(compactQueueLabel({ queueId: 2400, mapId: 11, gameMode: 'CLASSIC' })).toBe('匹配模式');
   });
 
   it('日期格式化成 MM/DD，非法时间戳返回空串', () => {

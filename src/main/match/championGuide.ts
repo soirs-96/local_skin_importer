@@ -67,7 +67,25 @@ const HTTP_TIMEOUT_MS = 10_000;
 const RANK_TTL_MS = 30 * 60_000;
 const DETAIL_TTL_MS = 30 * 60_000;
 const STATIC_CATALOG_TTL_MS = 6 * 60 * 60_000;
-const TOOL_RUNE_PAGE_PREFIX = '[皮肤助手]';
+/** 旧版专属页前缀，仅用于兼容识别并平滑替换已存在的旧页 */
+const LEGACY_TOOL_RUNE_PAGE_PREFIX = '[皮肤助手]';
+/** 最近一次由本工具写入的符文页 ID，便于下次一键写入时原地复用而不占额外槽位 */
+let lastManagedRunePageId = 0;
+
+/** 根据基石符文名、主系与英雄名生成客户端符文页名称（如「余震 · 蕾欧娜」）。 */
+export function buildRunePageName(opts: {
+  keystoneName?: string;
+  primaryStyleId?: number;
+  championName?: string;
+}): string {
+  const cleanKeystone = str(opts.keystoneName).replace(/^符文\s*#\d+$/, '').trim();
+  const primaryStyle =
+    DEFAULT_RUNE_TREES.find((t) => t.id === opts.primaryStyleId)?.name ?? '';
+  const lead = cleanKeystone || primaryStyle;
+  const champ = str(opts.championName);
+  if (lead && champ) return `${lead} · ${champ}`.slice(0, 24);
+  return (lead || champ || '推荐符文').slice(0, 24);
+}
 
 interface CachedRankEntry {
   championId: number;
@@ -1026,7 +1044,16 @@ export async function applyRunePageToLcu(
   }
 
   const client = createLcuClient(auth);
-  const pageName = `${TOOL_RUNE_PAGE_PREFIX} ${payload.championName || '推荐符文'}`.slice(0, 24);
+  let keystoneName = str(payload.keystoneName);
+  if (!keystoneName && payload.selectedPerkIds[0] > 0) {
+    const meta = await getRuneMeta().catch(() => null);
+    keystoneName = meta?.runes[payload.selectedPerkIds[0]]?.name ?? '';
+  }
+  const pageName = buildRunePageName({
+    keystoneName,
+    primaryStyleId: payload.primaryStyleId,
+    championName: payload.championName
+  });
   const body = {
     name: pageName,
     primaryStyleId: payload.primaryStyleId,
@@ -1047,8 +1074,10 @@ export async function applyRunePageToLcu(
     const ownedCount = Math.max(1, num(invRes.data?.ownedPageCount) || 2);
     const editablePages = pages.filter((p) => p.isEditable && p.isDeletable);
 
-    // 优先复用专属页
-    const existingToolPage = editablePages.find((p) => str(p.name).startsWith(TOOL_RUNE_PAGE_PREFIX));
+    // 优先复用本工具上次创建的页，或平滑替换旧版 `[皮肤助手]` 符文页
+    const existingToolPage =
+      editablePages.find((p) => lastManagedRunePageId > 0 && p.id === lastManagedRunePageId) ??
+      editablePages.find((p) => str(p.name).startsWith(LEGACY_TOOL_RUNE_PAGE_PREFIX));
     if (existingToolPage) {
       await client.delete(`/lol-perks/v1/pages/${existingToolPage.id}`, { timeout: 5_000 });
     } else if (editablePages.length >= ownedCount) {
@@ -1065,6 +1094,7 @@ export async function applyRunePageToLcu(
     });
     const newId = num(created.data?.id);
     if (newId > 0) {
+      lastManagedRunePageId = newId;
       await client.put('/lol-perks/v1/currentpage', newId, {
         timeout: 5_000,
         headers: { 'Content-Type': 'application/json' }

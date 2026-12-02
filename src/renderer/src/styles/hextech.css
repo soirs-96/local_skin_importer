@@ -405,6 +405,18 @@ html.light {
   border-radius: 0;
   box-shadow: var(--hx-shadow);
 }
+/* 暗色 Tooltip（符文 / 装备 / 技能悬浮说明）：覆盖 Element Plus 暗黑主题下 is-dark 反白底色导致白字看不清的问题 */
+.el-popper.is-dark {
+  background: #0b1219 !important;
+  color: #e6edf6 !important;
+  border: 1px solid var(--hx-line-strong) !important;
+  border-radius: 2px;
+  box-shadow: var(--hx-shadow);
+}
+.el-popper.is-dark .el-popper__arrow::before {
+  background: #0b1219 !important;
+  border-color: var(--hx-line-strong) !important;
+}
 .el-select-dropdown__item {
   font-size: 12px;
   letter-spacing: 0.06em;

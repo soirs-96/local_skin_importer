@@ -32,6 +32,13 @@ import {
   getRuneCatalog
 } from './match/championGuide';
 import { sendChampSelectChatMessage } from './match/champSelectChat';
+import { inGameQuickChatService } from './inGameQuickChat';
+import {
+  FLASH_ROLE_ORDER,
+  IN_GAME_QUICK_CHAT_CHANNEL,
+  type FlashRoleKey,
+  type InGameQuickChatConfig
+} from '../shared/inGameQuickChat';
 import type { ApplyRunePagePayload, ApplySpellsPayload } from '../shared/championGuide';
 import { clearLlmApiKey, getLlmStatus, saveLlmApiKey } from './llm';
 import { autoAcceptService } from './match/autoAccept';
@@ -39,7 +46,11 @@ import { fetchMatchProfile } from './match/positionStats';
 import { writeAutoAcceptPrefs } from './autoAcceptState';
 import { lobbyService } from './lobby/service';
 import { fetchLobbyPlayerProfile } from './lobby/profile';
-import { hasChampSelectPicks, settlementWindow } from './settlementWindow';
+import {
+  hasChampSelectPicks,
+  isLoadingPhaseSnapshot,
+  settlementWindow
+} from './settlementWindow';
 import { skinPickerService } from './match/skinPicker';
 import * as devLogger from './devLogger';
 import { MATCH_STATE_CHANNEL } from '../shared/match';
@@ -567,6 +578,20 @@ export function registerIpcHandlers(): void {
     }
     settlementWindow.handleMatchSnapshot(snapshot);
     skinPickerService.handleMatchSnapshot(snapshot);
+    inGameQuickChatService.syncMatchStatus(
+      snapshot.state === 'in_game' ||
+        snapshot.gameflowPhase === 'InProgress' ||
+        snapshot.gameflowPhase === 'GameStart',
+      snapshot.live?.gameTime ?? null
+    );
+  });
+
+  // 局内快捷发言（热键/剪贴板）状态推送给所有打开的窗口
+  inGameQuickChatService.subscribe((quickChatState) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed()) continue;
+      win.webContents.send(IN_GAME_QUICK_CHAT_CHANNEL, quickChatState);
+    }
   });
 
   // 选皮推荐快照推送给打开的窗口(主要是副窗口)
@@ -760,6 +785,8 @@ export function registerIpcHandlers(): void {
         } else {
           targetTab = 'ally-scout';
         }
+      } else if (snap && (snap.state === 'in_game' || isLoadingPhaseSnapshot(snap))) {
+        targetTab = 'ally-scout';
       } else if (skinPickerService.getState().active) {
         targetTab = 'skin-picker';
       } else {
@@ -1031,6 +1058,62 @@ export function registerIpcHandlers(): void {
       gameId: payload.gameId
     });
   });
+
+  // ---- 局内零风险快捷发言（全局热键写剪贴板） ------------------------------
+
+  ipcMain.handle('in-game-quick-chat:get-state', () => inGameQuickChatService.getState());
+
+  ipcMain.handle(
+    'in-game-quick-chat:update-config',
+    (_event, payload: InGameQuickChatConfig) => {
+      if (typeof payload !== 'object' || payload === null) throw new Error('invalid payload');
+      return inGameQuickChatService.updateConfig(payload);
+    }
+  );
+
+  ipcMain.handle('in-game-quick-chat:reset', () => inGameQuickChatService.resetConfig());
+
+  ipcMain.handle('in-game-quick-chat:copy-slot', (_event, payload: { slotId?: unknown }) => {
+    if (typeof payload !== 'object' || payload === null || typeof payload.slotId !== 'string') {
+      throw new Error('invalid slotId');
+    }
+    return inGameQuickChatService.copySlot(payload.slotId);
+  });
+
+  ipcMain.handle(
+    'in-game-quick-chat:record-flash',
+    async (_event, payload: { role?: unknown }) => {
+      if (
+        typeof payload !== 'object' ||
+        payload === null ||
+        typeof payload.role !== 'string' ||
+        !FLASH_ROLE_ORDER.includes(payload.role as FlashRoleKey)
+      ) {
+        throw new Error('invalid flash role');
+      }
+      return await inGameQuickChatService.recordFlash(payload.role as FlashRoleKey);
+    }
+  );
+
+  ipcMain.handle('in-game-quick-chat:copy-all-flash', async () => {
+    return await inGameQuickChatService.copyAllFlashTimers();
+  });
+
+  ipcMain.handle(
+    'in-game-quick-chat:clear-flash',
+    (_event, payload?: { role?: unknown }) => {
+      if (payload?.role !== undefined) {
+        if (
+          typeof payload.role !== 'string' ||
+          !FLASH_ROLE_ORDER.includes(payload.role as FlashRoleKey)
+        ) {
+          throw new Error('invalid flash role');
+        }
+        return inGameQuickChatService.clearFlashTimers(payload.role as FlashRoleKey);
+      }
+      return inGameQuickChatService.clearFlashTimers();
+    }
+  );
 }
 
 /**

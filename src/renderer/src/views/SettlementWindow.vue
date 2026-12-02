@@ -20,12 +20,11 @@
   <div v-else class="settlement-window">
     <header class="titlebar">
       <div class="titlebar-left">
-        <span class="hx-diamond" />
         <nav class="tabs">
           <button
             type="button"
             class="tab-btn"
-            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'lobby-prep' }"
+            :class="{ 'is-active': activeTab === 'lobby-prep' }"
             @click="selectTab('lobby-prep')"
           >
             <span>大厅备战</span>
@@ -34,16 +33,23 @@
           <button
             type="button"
             class="tab-btn"
-            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'ally-scout' }"
+            :class="{ 'is-active': activeTab === 'ally-scout' }"
             @click="selectTab('ally-scout')"
           >
             <span>战绩OB</span>
-            <span v-if="inChampSelect && !isChampLocked && !hasDraftPicks" class="tab-dot tab-dot--blue" />
+            <span
+              v-if="
+                (inChampSelect && !isChampLocked && !hasDraftPicks) ||
+                inLoadingPhase ||
+                inGamePhase
+              "
+              class="tab-dot tab-dot--blue"
+            />
           </button>
           <button
             type="button"
             class="tab-btn"
-            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'ai-recommend' }"
+            :class="{ 'is-active': activeTab === 'ai-recommend' }"
             @click="selectTab('ai-recommend')"
           >
             <span>BP 教练</span>
@@ -52,7 +58,7 @@
           <button
             type="button"
             class="tab-btn"
-            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'skin-picker' }"
+            :class="{ 'is-active': activeTab === 'skin-picker' }"
             @click="selectTab('skin-picker')"
           >
             <span>选皮推荐</span>
@@ -61,7 +67,7 @@
           <button
             type="button"
             class="tab-btn"
-            :class="{ 'is-active': !loadingScoutVisible && activeTab === 'settlement' }"
+            :class="{ 'is-active': activeTab === 'settlement' }"
             @click="selectTab('settlement')"
           >
             <span>局末打分</span>
@@ -95,7 +101,7 @@
       </div>
     </header>
 
-    <div v-if="!loadingScoutVisible && activeTab === 'settlement' && hasQueuedNext" class="queued-bar">
+    <div v-if="activeTab === 'settlement' && hasQueuedNext" class="queued-bar">
       <span>检测到新一局已结束</span>
       <el-button size="small" text class="queued-btn" @click="loadLatestSettlement">
         切换到新对局
@@ -103,21 +109,27 @@
     </div>
 
     <main class="body">
-      <!-- 读条加载期临时战力透视浮层（进入峡谷检测到 2999 帧数据后自动隐藏整个副窗口） -->
-      <LoadingScoutPanel
-        v-if="loadingScoutVisible"
-        :mastery="matchSnapshot?.mastery ?? []"
-        @dismiss="loadingDismissed = true"
+      <LobbyPrepPanel
+        v-if="activeTab === 'lobby-prep'"
+        :snapshot="matchSnapshot"
+        @go-guide="onGoHeroGuide"
       />
 
-      <LobbyPrepPanel v-else-if="activeTab === 'lobby-prep'" />
-
-      <AllyScoutPanel
-        v-else-if="activeTab === 'ally-scout'"
-        :champ-select="matchSnapshot?.champSelect ?? null"
-        :mastery="matchSnapshot?.mastery ?? []"
-        @go-ai="selectTab('ai-recommend')"
-      />
+      <!-- 战绩OB：选人阶段展示我方5人+队聊策略；进入加载与对局后常驻保留敌我十人战力透视，不再进图自动隐藏 -->
+      <template v-else-if="activeTab === 'ally-scout'">
+        <AllyScoutPanel
+          v-if="inChampSelect && matchSnapshot?.champSelect"
+          :champ-select="matchSnapshot.champSelect"
+          :mastery="matchSnapshot?.mastery ?? []"
+          @go-ai="selectTab('ai-recommend')"
+        />
+        <LoadingScoutPanel
+          v-else
+          :mastery="matchSnapshot?.mastery ?? []"
+          :match-state="matchSnapshot?.state"
+          :gameflow-phase="matchSnapshot?.gameflowPhase"
+        />
+      </template>
 
       <AiRecommendPanel
         v-else-if="activeTab === 'ai-recommend'"
@@ -208,6 +220,7 @@ function onGoHeroGuide(championId: number): void {
 const matchSnapshot = shallowRef<MatchSnapshot | null>(null);
 const inLobbyPhase = computed<boolean>(() => matchSnapshot.value?.state === 'lobby');
 const inChampSelect = computed<boolean>(() => matchSnapshot.value?.state === 'champ_select');
+const inGamePhase = computed<boolean>(() => matchSnapshot.value?.state === 'in_game');
 const isChampLocked = computed<boolean>(
   () => matchSnapshot.value?.champSelect?.myChampionLocked === true
 );
@@ -218,16 +231,6 @@ const hasDraftPicks = computed<boolean>(() => {
   return cs.myTeam.filter((m) => m.championId > 0).length >= 2;
 });
 const inLoadingPhase = computed<boolean>(() => isLoadingPhase(matchSnapshot.value));
-const loadingDismissed = ref(false);
-const loadingScoutVisible = computed<boolean>(
-  () => inLoadingPhase.value && !loadingDismissed.value
-);
-
-watch(inLoadingPhase, (loading, prev) => {
-  if (loading && !prev) {
-    loadingDismissed.value = false;
-  }
-});
 
 function applyOrbTransparency(isCollapsed: boolean): void {
   const root = document.documentElement;
@@ -252,7 +255,6 @@ function applyOrbTransparency(isCollapsed: boolean): void {
 watch(collapsed, applyOrbTransparency, { immediate: true });
 
 function selectTab(tab: SecondaryWindowTab): void {
-  loadingDismissed.value = true;
   activeTab.value = tab;
 }
 
@@ -327,6 +329,7 @@ const orbStatus = computed<'gold' | 'cyan' | 'idle'>(() => {
   if (
     inChampSelect.value ||
     inLoadingPhase.value ||
+    inGamePhase.value ||
     hasQueuedNext.value ||
     (activeTab.value === 'settlement' && view.value !== null)
   ) {
@@ -337,7 +340,8 @@ const orbStatus = computed<'gold' | 'cyan' | 'idle'>(() => {
 });
 
 const orbTooltip = computed<string>(() => {
-  if (inLoadingPhase.value) return '加载期十人战力就绪 · 点击展开';
+  if (inLoadingPhase.value) return '加载期十人战力就绪 · 点击查看战绩OB';
+  if (inGamePhase.value) return '对局进行中 · 点击查看战绩OB';
   if (inChampSelect.value) return '选人阶段待处理 · 点击展开';
   if (hasQueuedNext.value || (activeTab.value === 'settlement' && view.value !== null)) {
     return '局末打分待处理 · 点击展开';

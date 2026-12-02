@@ -6,7 +6,11 @@
  * 所以每个队列号都得有归属。
  */
 
-import { HOWLING_ABYSS_MAP_ID, SUMMONERS_RIFT_MAP_ID } from './gameLabels';
+import {
+  HEXTECH_ARAM_QUEUE_ID,
+  HOWLING_ABYSS_MAP_ID,
+  SUMMONERS_RIFT_MAP_ID
+} from './gameLabels';
 
 /** 判定一局属于什么模式要用的字段。 */
 export interface MatchModeGame {
@@ -40,9 +44,16 @@ export const MATCH_MODE_GROUPS: MatchModeGroup[] = [
       game.mapId === SUMMONERS_RIFT_MAP_ID && game.queueId === NORMAL_QUEUE_ID
   },
   {
+    key: 'hextech_aram',
+    label: '海克斯大乱斗',
+    matches: (game) =>
+      game.mapId === HOWLING_ABYSS_MAP_ID && game.queueId === HEXTECH_ARAM_QUEUE_ID
+  },
+  {
     key: 'aram',
-    label: '极限大乱斗',
-    matches: (game) => game.mapId === HOWLING_ABYSS_MAP_ID
+    label: '极地大乱斗',
+    matches: (game) =>
+      game.mapId === HOWLING_ABYSS_MAP_ID && game.queueId !== HEXTECH_ARAM_QUEUE_ID
   },
   {
     key: 'solo',

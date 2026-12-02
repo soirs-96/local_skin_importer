@@ -61,6 +61,12 @@ import {
   type SkinPickerPrefs,
   type SkinPickerSnapshot
 } from '../shared/skinPicker';
+import {
+  IN_GAME_QUICK_CHAT_CHANNEL,
+  type FlashRoleKey,
+  type InGameQuickChatConfig,
+  type InGameQuickChatState
+} from '../shared/inGameQuickChat';
 
 export type { AutoAcceptState, AutoAcceptStatus } from '../shared/autoAccept';
 export type { RegionUser, RegionUsersQuery, RegionUsersResult } from '../shared/regionUsers';
@@ -597,7 +603,48 @@ const api = {
   sendChampSelectChat: (
     message: string
   ): Promise<{ ok: boolean; sentCount?: number; error?: string }> =>
-    invoke('champ-select:send-chat', { message })
+    invoke('champ-select:send-chat', { message }),
+
+  // ---- 局内零风险快捷发言（全局热键写剪贴板） ------------------------------
+  /** 读取局内快捷发言状态与配置 */
+  getInGameQuickChatState: (): Promise<InGameQuickChatState> =>
+    invoke('in-game-quick-chat:get-state'),
+  /** 保存局内快捷发言配置并重新注册热键 */
+  updateInGameQuickChatConfig: (config: InGameQuickChatConfig): Promise<InGameQuickChatState> =>
+    invoke('in-game-quick-chat:update-config', config),
+  /** 恢复内置默认局内话术（保留开关状态） */
+  resetInGameQuickChat: (): Promise<InGameQuickChatState> =>
+    invoke('in-game-quick-chat:reset'),
+  /** 立即将指定槽位话术写入剪贴板 */
+  copyInGameQuickChatSlot: (
+    slotId: string
+  ): Promise<{ ok: boolean; state: InGameQuickChatState; error?: string }> =>
+    invoke('in-game-quick-chat:copy-slot', { slotId }),
+  /** 记录敌方指定分路交闪并复制全部未到期闪现时间戳 */
+  recordEnemyFlash: (
+    role: FlashRoleKey
+  ): Promise<{ ok: boolean; text?: string; state: InGameQuickChatState; error?: string }> =>
+    invoke('in-game-quick-chat:record-flash', { role }),
+  /** 重新复制全部尚未转好的敌方闪现时间戳 */
+  copyAllEnemyFlash: (): Promise<{
+    ok: boolean;
+    text?: string;
+    state: InGameQuickChatState;
+    error?: string;
+  }> => invoke('in-game-quick-chat:copy-all-flash'),
+  /** 清空单个分路或全部敌方闪现计时 */
+  clearEnemyFlash: (role?: FlashRoleKey): Promise<InGameQuickChatState> =>
+    invoke('in-game-quick-chat:clear-flash', role ? { role } : {}),
+  /** 订阅主进程推来的局内快捷发言状态（含热键复制反馈） */
+  onInGameQuickChatState: (cb: (state: InGameQuickChatState) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, state: InGameQuickChatState): void => {
+      cb(state);
+    };
+    ipcRenderer.on(IN_GAME_QUICK_CHAT_CHANNEL, listener);
+    return () => {
+      ipcRenderer.removeListener(IN_GAME_QUICK_CHAT_CHANNEL, listener);
+    };
+  }
 };
 
 contextBridge.exposeInMainWorld('api', api);

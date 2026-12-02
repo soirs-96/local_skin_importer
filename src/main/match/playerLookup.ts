@@ -1,6 +1,6 @@
 import type { AxiosInstance } from 'axios';
 import type { PlayerLookup, RankedEntry } from '../../shared/match';
-import { getRankedEntriesByPuuid, parseRankedEntries } from './ranked';
+import { getRankedEntries, getRankedEntriesByPuuid, parseRankedEntries } from './ranked';
 import { extractRankedBadge } from './rankBadge';
 
 /**
@@ -246,11 +246,35 @@ export async function lookupPlayer(
       return failedLookup(query, '客户端没返回这个召唤师的资料');
     }
 
-    // 段位明细:搜人响应里没带的话,再去 by-puuid 端点找一次。
-    // 找不到就空着 —— 界面上整行不显示,不拿别的玩家的段位来凑。
+    // 段位明细:
+    // - 查自己时优先走 `/lol-ranked/v1/current-ranked-stats`（唯一保证返回真实负场数的端点）
+    // - 查别人时走 `/lol-ranked/v1/ranked-stats/{puuid}`；Riot 客户端对他人隐藏负场（losses 固定返回 0），
+    //   遇到这种情况标 `lossesHidden: true` 并清零假胜率，避免界面显示「负场 0 / 胜率 100%」误导用户。
     if (lookup.ranked.length === 0 && lookup.puuid) {
-      const entries = await getRankedEntriesByPuuid(client, lookup.puuid);
-      lookup.ranked = entries.filter((entry) => entry.wins + entry.losses > 0);
+      let entries: RankedEntry[];
+      if (lookup.isSelf) {
+        const res = await getRankedEntries(client, lookup.puuid);
+        entries = res.entries;
+      } else {
+        entries = await getRankedEntriesByPuuid(client, lookup.puuid);
+      }
+      lookup.ranked = entries
+        .filter((entry) => entry.wins + entry.losses > 0)
+        .map((entry) =>
+          !lookup.isSelf && entry.losses === 0
+            ? { ...entry, winrate: 0, lossesHidden: true }
+            : entry
+        );
+    }
+
+    // 顺手补齐顶部段位徽章（优先单双排，其次首条有效排位）
+    if (!lookup.rankedDisplay && lookup.ranked.length > 0) {
+      const primary =
+        lookup.ranked.find((e) => e.queueType.toUpperCase() === 'RANKED_SOLO_5X5') ??
+        lookup.ranked[0];
+      lookup.rankedDisplay = primary.display;
+      lookup.rankedTier = primary.tier;
+      lookup.rankedDivision = primary.division;
     }
 
     // 头像:搜人响应没带编号就按游戏 ID 再查一次。

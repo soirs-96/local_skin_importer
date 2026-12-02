@@ -81,6 +81,11 @@ export interface AcceptProbe {
   myPuuid: string;
   /** 我方名单。 */
   myTeam: AcceptProbeMember[];
+  /**
+   * 选人会话里是否确实存在 `accept` 类动作。
+   * 明确为 false 时(普通排位/大乱斗等无选人确认按钮的模式)不再白发 accept 请求导致报错。
+   */
+  hasAcceptAction?: boolean;
 }
 
 /**
@@ -111,6 +116,7 @@ export function findMyMember(probe: AcceptProbe): AcceptProbeMember | null {
 export function decideAccept(probe: AcceptProbe): AcceptAction {
   if (probe.phase === 'ReadyCheck') return 'ready-check';
   if (probe.phase !== 'ChampSelect') return 'none';
+  if (probe.hasAcceptAction === false) return 'none';
 
   const me = findMyMember(probe);
   if (!me) return 'none';

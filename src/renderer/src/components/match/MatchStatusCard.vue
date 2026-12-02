@@ -103,7 +103,7 @@
 
     <div v-if="live?.gameMode" class="mode-row">
       <span class="hx-label">模式</span>
-      <span class="mode-value">{{ live.gameMode }}</span>
+      <span class="mode-value">{{ lcuGameModeLabel(live.gameMode) || live.gameMode }}</span>
     </div>
 
     <div v-if="snapshot?.lastError" class="error-row">
@@ -116,6 +116,7 @@
 import { computed } from 'vue';
 import type { LcuWsStatus, MatchSnapshot, MatchState, RankedEntry } from '../../../../shared/match';
 import { lcuIconUrl } from '../../../../shared/icons';
+import { lcuGameModeLabel } from '../../../../shared/gameLabels';
 import { queueLabel } from '../../../../shared/rankLabels';
 import { tierIconDataUrl } from '../../../../shared/tierIcon';
 import { useBrokenIcons } from '../../composables/useBrokenIcons';

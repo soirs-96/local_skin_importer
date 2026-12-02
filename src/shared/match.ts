@@ -112,6 +112,12 @@ export interface RankedEntry {
   display: string;
   /** 0~1 */
   winrate: number;
+  /** 本赛季最高段位展示串（如「流光翡翠 I」）；空串/缺失 = 客户端没给 */
+  highestDisplay?: string;
+  /** 上赛季结算段位展示串（如「荣耀黄金 II」）；空串/缺失 = 未定级/没给 */
+  previousSeasonDisplay?: string;
+  /** 客户端是否隐藏了负场数（LCU 查他人段位时 losses 固定返回 0，不能据此算总场次或 100% 胜率） */
+  lossesHidden?: boolean;
 }
 
 export interface RecentMatchItem {

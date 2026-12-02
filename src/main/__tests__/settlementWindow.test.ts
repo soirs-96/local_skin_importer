@@ -282,26 +282,26 @@ describe('settlementWindow', () => {
     expect(win.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it('auto-hides when entering in_game or leaving champ_select, without closing fresh post-game settlement', () => {
+  it('hides on dodge back to lobby, but keeps window open on in_game without auto-hiding', () => {
     // 选人阶段锁定弹出选皮窗
     settlementWindow.handleMatchState('champ_select');
     settlementWindow.handleChampionLocked();
     const pickerWin = mocks.created[0];
     expect(pickerWin.close).not.toHaveBeenCalled();
 
-    // 离开选人(进加载页/大厅) → 立刻收起选皮窗
+    // 选人秒退回到大厅 → 立刻收起选皮窗
     settlementWindow.handleMatchState('lobby');
     expect(pickerWin.close).toHaveBeenCalledTimes(1);
 
-    // 进对局时即便切在局末打分标签也会自动收起
-    settlementWindow.open({ focus: true, tab: 'settlement' });
-    const oldSettlementWin = mocks.created[1];
+    // 进对局时不再自动关闭副窗口，由玩家随时在「战绩OB」查看战力透视
+    settlementWindow.open({ focus: true, tab: 'ally-scout' });
+    const scoutWin = mocks.created[1];
     settlementWindow.handleMatchState('in_game');
-    expect(oldSettlementWin.close).toHaveBeenCalledTimes(1);
+    expect(scoutWin.close).not.toHaveBeenCalled();
 
     // 对局结束弹出局末打分窗 → 随后残留的 in_game 轮询不会误关它
     settlementWindow.handleSettlement(makeSettlement('game-end-1'));
-    const endWin = mocks.created[2];
+    const endWin = mocks.created[1];
     settlementWindow.handleMatchState('in_game');
     expect(endWin.close).not.toHaveBeenCalled();
 
@@ -442,15 +442,16 @@ describe('settlementWindow', () => {
     expect(mocks.created[1].close).toHaveBeenCalledTimes(1);
     expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
 
-    // 离开选人进入对局 → 自动收起释放画面视野
+    // 离开选人进入对局 → 不自动关闭，直接切至「战绩OB」常驻保留本局战力透视
     settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 0, enemyPicked: 1 }));
     expect(mocks.created).toHaveLength(3);
     expect(settlementWindow.getState().activeTab).toBe('ai-recommend');
     settlementWindow.handleMatchSnapshot(makeSnap('in_game'));
-    expect(mocks.created[2].close).toHaveBeenCalledTimes(1);
+    expect(mocks.created[2].close).not.toHaveBeenCalled();
+    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
   });
 
-  it('keeps window open for GameStart / 0s loading scout, then strictly closes once live gameTime > 0', () => {
+  it('switches to ally-scout on GameStart / loading and keeps it open without auto-hiding when gameTime > 0', () => {
     const base = {
       summoner: null,
       champSelect: null,
@@ -505,22 +506,31 @@ describe('settlementWindow', () => {
     expect(isLiveInGameSnapshot(loadingZeroFrameSnap)).toBe(false);
     expect(isLiveInGameSnapshot(liveRiftSnap)).toBe(true);
 
-    // 选人锁定 → 打开副窗口
+    // 选人锁定 → 打开副窗口切至选皮推荐
     settlementWindow.handleMatchSnapshot(champSnap);
     expect(mocks.created).toHaveLength(1);
     const win = mocks.created[0];
+    expect(settlementWindow.getState().activeTab).toBe('skin-picker');
 
-    // 切入 GameStart 读条加载期 → 保持打开展示战力透视，绝不误关
+    // 切入 GameStart 读条加载期 → 自动切至「战绩OB」常驻展示本局十人战力透视
     settlementWindow.handleMatchSnapshot(loadingGameStartSnap);
     expect(win.close).not.toHaveBeenCalled();
+    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
+    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'ally-scout');
 
     // 刚进入 InProgress 但 2999 仍为 gameTime = 0 → 继续保持打开
     settlementWindow.handleMatchSnapshot(loadingZeroFrameSnap);
     expect(win.close).not.toHaveBeenCalled();
 
-    // 检测到 2999 返回 gameTime > 0（正式进入召唤师峡谷）→ 立刻零遮挡自动关闭
+    // 检测到 2999 返回 gameTime > 0（正式进入召唤师峡谷）→ 保持打开不自动隐藏
     settlementWindow.handleMatchSnapshot(liveRiftSnap);
-    expect(win.close).toHaveBeenCalledTimes(1);
+    expect(win.close).not.toHaveBeenCalled();
+    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
+
+    // 玩家手动关闭后，同局后续轮询不会反复再把窗口顶出来
+    settlementWindow.close();
+    settlementWindow.handleMatchSnapshot(liveRiftSnap);
+    expect(mocks.created).toHaveLength(1);
   });
 
   it('collapses to 56x56 edge-snapped Mini Orb, drags/snaps cleanly, and auto-expands on lock or settlement', () => {

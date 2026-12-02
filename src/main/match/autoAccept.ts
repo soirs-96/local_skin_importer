@@ -178,12 +178,16 @@ export class AutoAcceptService {
     this.enabled = enabled;
     if (enabled) {
       this.status = 'waiting';
+      this.lastError = null;
+      this.failedAttempts = 0;
       this.start();
       void this.tick();
     } else {
       this.status = 'off';
       this.pendingAt = null;
       this.pendingAction = 'none';
+      this.lastError = null;
+      this.failedAttempts = 0;
       this.stop();
     }
     console.info('[自动接受] ' + (enabled ? '已开启' : '已关闭'));
@@ -218,12 +222,14 @@ export class AutoAcceptService {
       const probe = await this.buildProbe(client);
       this.phase = probe.phase;
 
-      // 阶段变了 —— 上一局接受过的事实就不作数了。
+      // 阶段变了 —— 上一局接受过的事实与残留报错都不再作数。
       if (probe.phase !== this.lastPhase) {
         this.acceptedPhase = '';
         this.lastPhase = probe.phase;
         this.pendingAt = null;
         this.pendingAction = 'none';
+        this.lastError = null;
+        this.failedAttempts = 0;
       }
 
       if (this.acceptedPhase && this.acceptedPhase === probe.phase) {
@@ -235,6 +241,8 @@ export class AutoAcceptService {
       if (action === 'none') {
         this.pendingAt = null;
         this.pendingAction = 'none';
+        this.lastError = null;
+        this.failedAttempts = 0;
         this.status = 'waiting';
         return;
       }
@@ -325,7 +333,8 @@ export class AutoAcceptService {
       phase: phase || (session ? 'ChampSelect' : ''),
       localPlayerCellId,
       myPuuid: this.myPuuid,
-      myTeam
+      myTeam,
+      hasAcceptAction: this.sessionAcceptAction !== null
     };
   }
 
@@ -499,9 +508,15 @@ export class AutoAcceptService {
  * 有些客户端会在 `actions` 里给这个动作一个动作号,按动作号那条路更准。
  */
 function pickSessionAcceptAction(session: Record<string, unknown>): AcceptAttempt | null {
-  const actions = Array.isArray(session.actions) ? session.actions : [];
-  for (const entry of actions) {
+  const rawActions = Array.isArray(session.actions) ? session.actions : [];
+  const entries: unknown[] = [];
+  for (const item of rawActions) {
+    if (Array.isArray(item)) entries.push(...item);
+    else entries.push(item);
+  }
+  for (const entry of entries) {
     if (!isRecord(entry)) continue;
+    if (entry.completed === true) continue;
     const type = str(entry.type).toLowerCase();
     if (!type.includes('accept')) continue;
     const id = num(entry.id, -1);

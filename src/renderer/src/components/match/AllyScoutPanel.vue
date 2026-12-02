@@ -125,8 +125,8 @@
         <textarea
           v-model="draftMessage"
           class="strategy-input"
-          rows="2"
-          maxlength="200"
+          rows="3"
+          maxlength="260"
           placeholder="正在结合队友战绩生成赢法建议…"
           @input="manualEdited = true"
         />
@@ -135,7 +135,7 @@
           <span class="strategy-hint">
             <template v-if="anyScoreLoading">正在拉取队友战绩，查完会自动更新建议…</template>
             <template v-else-if="sentRoomKey && sentRoomKey === roomKey">已发送到当前选人房队聊</template>
-            <template v-else>只提正向配合思路，不暴露队友连败</template>
+            <template v-else>按分路给建设性战术建议，不点名嘲讽队友</template>
           </span>
           <div class="strategy-actions">
             <button
@@ -158,6 +158,9 @@
         </div>
       </section>
 
+      <!-- 各位置自主快捷发言（自动切到本局分配位置，支持自定义） -->
+      <RoleQuickChatCard :my-role="myStrategyRole" :can-send="true" />
+
       <p class="scout-foot-tip">
         {{ footTipText }}
       </p>
@@ -170,7 +173,12 @@ import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import type { ChampionMastery, ChampSelectSession } from '../../../../shared/match';
 import { buildRoster, type RosterPlayer } from '../../../../shared/roster';
-import { buildPregameStrategy } from '../../../../shared/pregameStrategy';
+import {
+  buildPregameStrategy,
+  normalizeStrategyRole,
+  type StrategyRole
+} from '../../../../shared/pregameStrategy';
+import RoleQuickChatCard from './RoleQuickChatCard.vue';
 import { useBrokenIcons } from '../../composables/useBrokenIcons';
 import { useRosterScores } from '../../composables/useRosterScores';
 import { buildAllyScoutBoard, type ScoutPlayerRow } from '../../composables/loadingScoutLogic';
@@ -223,9 +231,9 @@ const phaseBadgeText = computed<string>(() => {
 const footTipText = computed<string>(() => {
   const { ally, enemy } = pickedCount.value;
   if (enemy === 0 && ally < 2) {
-    return '双方开始选人后将自动切换至「AI 推荐」；敌方身份在进图读条时完整展示。';
+    return '双方开始选人后将自动切换至「BP 教练」；进入对局后本页将常驻展示敌我十人战力。';
   }
-  return '敌方身份仅在进图读条时可见 · 可随时点右上角前往「AI 推荐」查看阵容建议。';
+  return '进入对局后本页将常驻保留敌我十人战力 · 可随时点右上角前往「BP 教练」查看阵容建议。';
 });
 
 function iconOf(row: ScoutPlayerRow): string | null {
@@ -275,6 +283,11 @@ const anyScoreLoading = computed<boolean>(() =>
   board.value.allies.some((r) => r.scoreState === 'loading')
 );
 
+const myStrategyRole = computed<StrategyRole>(() => {
+  const selfRow = board.value.allies.find((r) => r.isSelf);
+  return normalizeStrategyRole(selfRow?.roleLabel || props.champSelect?.myRole);
+});
+
 const strategy = computed(() =>
   buildPregameStrategy(
     board.value.allies.map((r) => ({
@@ -283,7 +296,8 @@ const strategy = computed(() =>
       scoreNumeric: r.scoreNumeric,
       isCarry: r.isCarry,
       isSelf: r.isSelf,
-      winStreak: r.streak?.kind === 'win' ? r.streak.count : 0
+      winStreak: r.streak?.kind === 'win' ? r.streak.count : 0,
+      lossStreak: r.streak?.kind === 'loss' ? r.streak.count : 0
     })),
     board.value.allyAvg
   )

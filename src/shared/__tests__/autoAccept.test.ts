@@ -47,6 +47,11 @@ describe('decideAccept', () => {
 
   it('选人阶段锁定英雄后接受', () => {
     expect(decideAccept(probe())).toBe('champ-select');
+    expect(decideAccept(probe({ hasAcceptAction: true }))).toBe('champ-select');
+  });
+
+  it('普通选人会话明确无 accept 动作时不动 —— 避免向客户端白发报错请求', () => {
+    expect(decideAccept(probe({ hasAcceptAction: false }))).toBe('none');
   });
 
   it('还没锁定英雄不动 —— 客户端的确认按钮是灰的', () => {

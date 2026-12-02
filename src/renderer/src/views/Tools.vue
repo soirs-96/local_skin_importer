@@ -74,7 +74,10 @@
           </div>
         </div>
 
-        <div v-if="state?.lastError" class="warn-row">
+        <div
+          v-if="state?.enabled && state?.lastError && (state.status === 'error' || !state.clientConnected)"
+          class="warn-row"
+        >
           {{ state.lastError }}
         </div>
 
@@ -110,6 +113,9 @@
       <!-- 右栏：同大区双排找搭子 -->
       <RegionBuddyCard class="buddy-col" />
     </div>
+
+    <!-- 局内零风险快捷发言（全局热键写剪贴板） -->
+    <InGameQuickChatCard />
   </div>
 </template>
 
@@ -119,6 +125,7 @@ import { useRouter } from 'vue-router';
 import { ACCEPT_DELAY_OPTIONS, DEFAULT_ACCEPT_DELAY_SECONDS } from '../../../shared/autoAccept';
 import { useAutoAccept } from '../composables/useAutoAccept';
 import RegionBuddyCard from '../components/RegionBuddyCard.vue';
+import InGameQuickChatCard from '../components/InGameQuickChatCard.vue';
 
 const router = useRouter();
 const openRules = ref<string[]>([]);

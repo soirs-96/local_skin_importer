@@ -1,11 +1,11 @@
 <template>
   <div class="scout-panel">
-    <!-- 顶部状态条：加载期战力透视 + 进入峡谷自动隐藏提示 -->
+    <!-- 顶部状态条：常驻战绩OB十人战力透视 -->
     <div class="scout-head">
       <div class="scout-head-left">
         <span class="scout-pulse" />
         <span class="scout-title">本局战力透视</span>
-        <span class="scout-badge">进图自动隐藏</span>
+        <span class="scout-badge">{{ stageBadge }}</span>
       </div>
       <div class="scout-head-actions">
         <el-button
@@ -17,9 +17,6 @@
         >
           刷新
         </el-button>
-        <button type="button" class="dismiss-btn" title="临时返回常规标签页" @click="emit('dismiss')">
-          切回标签
-        </button>
       </div>
     </div>
 
@@ -28,11 +25,17 @@
       <p class="empty-title">正在读取敌我十人阵容与战力…</p>
     </div>
 
-    <div v-else-if="opponents.length === 0" class="scout-empty">
-      <span class="hx-diamond" />
-      <p class="empty-title">等待客户端同步本局十人名单…</p>
-      <p class="empty-desc">加载界面就绪后将自动展示敌我高表现分大腿、连胜/连败与熟练度。</p>
-    </div>
+    <template v-else-if="opponents.length === 0">
+      <div class="scout-empty">
+        <span class="hx-diamond" />
+        <p class="empty-title">等待进入选人或对局</p>
+        <p class="empty-desc">
+          选人阶段自动透视我方 5 名队友并生成战前思路；进入加载与对局后将在此常驻展示敌我十人战力。
+        </p>
+      </div>
+      <!-- 空闲时可提前预设各位置快捷发言，进选人房后自动切到对应位置一键发送 -->
+      <RoleQuickChatCard :can-send="false" />
+    </template>
 
     <div v-else class="teams-stack">
       <!-- 我方阵容 -->
@@ -161,30 +164,42 @@
           </div>
         </div>
       </section>
+
+      <!-- 局内零风险快捷复制条：点按或按热键写入剪贴板，手动回车粘贴 -->
+      <InGameQuickChatBar />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
-import type { ChampionMastery, Opponent } from '../../../../shared/match';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import type { ChampionMastery, MatchState, Opponent } from '../../../../shared/match';
 import { rosterFromOpponent, type RosterPlayer } from '../../../../shared/roster';
 import { useBrokenIcons } from '../../composables/useBrokenIcons';
 import { useRosterScores } from '../../composables/useRosterScores';
 import { buildLoadingScoutBoard } from '../../composables/loadingScoutLogic';
+import RoleQuickChatCard from './RoleQuickChatCard.vue';
+import InGameQuickChatBar from './InGameQuickChatBar.vue';
 
 const props = defineProps<{
   mastery: ChampionMastery[];
-}>();
-
-const emit = defineEmits<{
-  (e: 'dismiss'): void;
+  matchState?: MatchState;
+  gameflowPhase?: string;
 }>();
 
 const opponents = shallowRef<Opponent[]>([]);
 const fetchingOpponents = ref(false);
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 const { isBroken, markBroken } = useBrokenIcons();
+
+const stageBadge = computed<string>(() => {
+  if (props.gameflowPhase === 'GameStart') return '加载中 · 敌我十人';
+  if (props.matchState === 'in_game' || props.gameflowPhase === 'InProgress') {
+    return '对局中 · 常驻保留';
+  }
+  if (opponents.value.length > 0) return '上局十人回顾';
+  return '敌我十人战力';
+});
 
 const rosterPlayers = computed<RosterPlayer[]>(() => opponents.value.map(rosterFromOpponent));
 const { scores, games, loading: scoreLoading, refresh: refreshScores } = useRosterScores(
@@ -244,6 +259,19 @@ async function onRefresh(): Promise<void> {
 onMounted(() => {
   void loadOpponents(true);
 });
+
+watch(
+  () => `${props.matchState ?? ''}:${props.gameflowPhase ?? ''}`,
+  () => {
+    if (
+      props.matchState === 'in_game' ||
+      props.gameflowPhase === 'GameStart' ||
+      props.gameflowPhase === 'InProgress'
+    ) {
+      void loadOpponents(true);
+    }
+  }
+);
 
 onBeforeUnmount(() => {
   clearRetry();
@@ -337,14 +365,14 @@ onBeforeUnmount(() => {
 }
 
 .scout-empty {
-  min-height: 240px;
+  min-height: 112px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 8px;
-  padding: 20px;
+  gap: 6px;
+  padding: 14px 16px;
   border: 1px dashed var(--hx-line);
   background: var(--hx-inset);
 }

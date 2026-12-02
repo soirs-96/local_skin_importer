@@ -6,6 +6,7 @@ vi.mock('electron', () => ({
 
 import {
   buildGuideTierList,
+  buildRunePageName,
   extractJsObjectJson,
   parseLcuPerkStyles,
   parseTencentChampionDetail,
@@ -246,5 +247,15 @@ describe('Tencent champion guide parsers', () => {
       rank: 2,
       rankDelta: -9
     });
+  });
+
+  it('buildRunePageName 优先使用基石符文名与英雄名，缺省时回退到主系名', () => {
+    expect(
+      buildRunePageName({ keystoneName: '余震', primaryStyleId: 8400, championName: '蕾欧娜' })
+    ).toBe('余震 · 蕾欧娜');
+    expect(
+      buildRunePageName({ keystoneName: '符文 #8439', primaryStyleId: 8400, championName: '加里奥' })
+    ).toBe('坚决 · 加里奥');
+    expect(buildRunePageName({ keystoneName: '致命节奏', primaryStyleId: 8000 })).toBe('致命节奏');
   });
 });

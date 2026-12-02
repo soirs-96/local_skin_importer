@@ -81,6 +81,36 @@ describe('parseRankedEntries', () => {
     const entries = parseRankedEntries([{ queueType: 'X', tier: 'GOLD', wins: 0, losses: 0 }]);
     expect(entries[0].winrate).toBe(0);
   });
+
+  it('解析 queueMap 形状、过滤 NONE 未定级并提取赛季最高与上赛季结算段位', () => {
+    const entries = parseRankedEntries({
+      queueMap: {
+        RANKED_SOLO_5x5: {
+          queueType: 'RANKED_SOLO_5x5',
+          tier: 'EMERALD',
+          division: 'III',
+          leaguePoints: 15,
+          wins: 299,
+          losses: 290,
+          highestTier: 'EMERALD',
+          highestDivision: 'I',
+          previousSeasonEndTier: 'GOLD',
+          previousSeasonEndDivision: 'II'
+        },
+        RANKED_TFT: {
+          queueType: 'RANKED_TFT',
+          tier: 'NONE',
+          division: 'NA',
+          wins: 0,
+          losses: 0
+        }
+      }
+    });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].display).toBe('流光翡翠 III');
+    expect(entries[0].highestDisplay).toBe('流光翡翠 I');
+    expect(entries[0].previousSeasonDisplay).toBe('荣耀黄金 II');
+  });
 });
 
 describe('extractRankedFromProfile', () => {

@@ -933,8 +933,10 @@ async function onApplyRunes(): Promise<void> {
   if (!page || !guide.value) return;
   applyingRunes.value = true;
   try {
+    const keystoneMeta = runeCatalog.value.runes[page.keystoneId];
     const res = await window.api.applyGuideRunes({
       championName: guide.value.championName,
+      keystoneName: keystoneMeta?.name,
       primaryStyleId: page.primaryStyleId,
       subStyleId: page.subStyleId,
       selectedPerkIds: page.selectedPerkIds

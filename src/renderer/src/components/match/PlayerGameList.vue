@@ -183,7 +183,8 @@ const PRIMARY_MODE_PILLS: readonly { key: string; label: string }[] = [
   { key: ALL_MODES, label: '全部' },
   { key: 'solo', label: '单双排' },
   { key: 'flex', label: '灵活组排' },
-  { key: 'aram', label: '大乱斗' }
+  { key: 'aram', label: '极地大乱斗' },
+  { key: 'hextech_aram', label: '海克斯大乱斗' }
 ];
 
 /**

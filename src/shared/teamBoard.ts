@@ -4,7 +4,7 @@
  * 放在 shared 且不引用 Node/Electron 模块,供渲染进程组件与单元测试共用。
  */
 
-import { isAramGame, mapIdLabel, queueIdLabel } from './gameLabels';
+import { isAramGame, isHextechAramGame, mapIdLabel, queueIdLabel } from './gameLabels';
 import type { PlayerGame, RankedEntry } from './match';
 import { isRankedGame } from './scoring';
 
@@ -15,12 +15,13 @@ export function isRemakeGame(game: Pick<PlayerGame, 'durationS'>): boolean {
   return game.durationS > 0 && game.durationS <= REMAKE_MAX_DURATION_S;
 }
 
-/** 战绩格顶部用的短队列名 —— 跟 Seraphine 卡片口径对齐。 */
+/** 战绩格顶部用的短队列名 —— 明确区分海克斯大乱斗与极地大乱斗。 */
 export function compactQueueLabel(
   game: Pick<PlayerGame, 'queueId' | 'mapId' | 'gameMode'>
 ): string {
   if (game.queueId === 420) return '单排/双排';
   if (game.queueId === 440 || game.queueId === 400) return '灵活排位';
+  if (isHextechAramGame(game)) return '海克斯大乱斗';
   if (isAramGame(game)) return '极地大乱斗';
   if (game.queueId === 2400) return '匹配模式';
   return queueIdLabel(game.queueId) || mapIdLabel(game.mapId) || '对局';

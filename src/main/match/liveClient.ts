@@ -2,6 +2,7 @@ import axios from 'axios';
 import * as https from 'node:https';
 import type { LiveGameInfo } from '../../shared/match';
 import type { LiveScore } from '../../shared/settlement';
+import type { FlashRoleKey } from '../../shared/inGameQuickChat';
 
 /**
  * Live Client Data API(2999 端口)。
@@ -168,6 +169,91 @@ export async function getPlayerStats(
       if (score) return score;
     }
     return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface LiveFlashContext {
+  gameTime: number;
+  gameMode: string;
+  isAram: boolean;
+  /** 敌方各位置通过装备获得的召唤师技能急速（明朗鞋 3158 → 10，猩红明朗鞋 3171 → 20） */
+  enemyItemHasteByRole: Partial<Record<FlashRoleKey, number>>;
+}
+
+function normalizeLivePosition(raw: string): FlashRoleKey | null {
+  const key = raw.trim().toUpperCase();
+  if (key === 'TOP') return 'top';
+  if (key === 'JUNGLE') return 'jug';
+  if (key === 'MIDDLE' || key === 'MID') return 'mid';
+  if (key === 'BOTTOM' || key === 'BOT' || key === 'ADC') return 'adc';
+  if (key === 'UTILITY' || key === 'SUPPORT') return 'sup';
+  return null;
+}
+
+function readItemSummonerHaste(items: unknown): number {
+  if (!Array.isArray(items)) return 0;
+  let haste = 0;
+  for (const item of items) {
+    if (!isRecord(item)) continue;
+    const itemId = num(item.itemID) || num(item.itemId);
+    // 3171: 猩红明朗之靴 (+20 召唤师技能急速); 3158: 明朗之靴 (+10 召唤师技能急速)
+    if (itemId === 3171) {
+      haste = Math.max(haste, 20);
+    } else if (itemId === 3158) {
+      haste = Math.max(haste, 10);
+    }
+  }
+  return haste;
+}
+
+export function extractLiveFlashContext(data: unknown): LiveFlashContext | null {
+  if (!isRecord(data)) return null;
+  const gameData = isRecord(data.gameData) ? data.gameData : {};
+  const gameTime = num(gameData.gameTime);
+  if (gameTime <= 0 && !str(gameData.gameMode)) return null;
+
+  const gameMode = str(gameData.gameMode).toUpperCase();
+  const isAram = gameMode === 'ARAM' || gameMode === 'KIWI';
+
+  const activePlayer = isRecord(data.activePlayer) ? data.activePlayer : {};
+  const allPlayers = Array.isArray(data.allPlayers) ? data.allPlayers.filter(isRecord) : [];
+  const me = findSelf(activePlayer, allPlayers);
+  const myTeam = me ? str(me.team).toUpperCase() : '';
+
+  const enemyItemHasteByRole: Partial<Record<FlashRoleKey, number>> = {};
+  if (myTeam) {
+    for (const player of allPlayers) {
+      const team = str(player.team).toUpperCase();
+      if (!team || team === myTeam) continue;
+      const role = normalizeLivePosition(str(player.position));
+      if (!role) continue;
+      const itemHaste = readItemSummonerHaste(player.items);
+      if (itemHaste > 0) {
+        enemyItemHasteByRole[role] = itemHaste;
+      }
+    }
+  }
+
+  return { gameTime, gameMode, isAram, enemyItemHasteByRole };
+}
+
+/**
+ * 实时读取 2999 端口的精确对局时间与敌方召唤师技能急速（仅在局内有效，失败返回 null）。
+ */
+export async function getLiveFlashContext(
+  timeoutMs = LIVE_CLIENT_TIMEOUT_MS
+): Promise<LiveFlashContext | null> {
+  try {
+    const response = await axios.get(`${LIVE_CLIENT_BASE}/liveclientdata/allgamedata`, {
+      httpsAgent: LIVE_CLIENT_AGENT,
+      timeout: timeoutMs,
+      validateStatus: () => true,
+      proxy: false
+    });
+    if (response.status !== 200) return null;
+    return extractLiveFlashContext(response.data);
   } catch {
     return null;
   }

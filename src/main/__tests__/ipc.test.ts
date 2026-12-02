@@ -274,6 +274,7 @@ vi.mock('../settlementWindow', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../settlementWindow')>();
   return {
     hasChampSelectPicks: actual.hasChampSelectPicks,
+    isLoadingPhaseSnapshot: actual.isLoadingPhaseSnapshot,
     settlementWindow: {
       open: mocks.settlementWindowOpen,
       close: mocks.settlementWindowClose,
@@ -630,7 +631,14 @@ describe('IPC wiring', () => {
       'lobby:set-public',
       'lobby:send',
       'lobby:invite',
-      'lobby:player-profile'
+      'lobby:player-profile',
+      'in-game-quick-chat:get-state',
+      'in-game-quick-chat:update-config',
+      'in-game-quick-chat:reset',
+      'in-game-quick-chat:copy-slot',
+      'in-game-quick-chat:record-flash',
+      'in-game-quick-chat:copy-all-flash',
+      'in-game-quick-chat:clear-flash'
     ]);
   });
 
@@ -783,6 +791,18 @@ describe('IPC wiring', () => {
     expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
       focus: true,
       tab: 'skin-picker',
+      expand: true
+    });
+
+    // 对局进行中手动打开副窗口 → 默认落位「战绩OB」查看敌我十人战力透视
+    mocks.matchPollerGetSnapshot.mockReturnValue({
+      state: 'in_game',
+      live: { summonerName: 'Me', currentGold: 500, gameTime: 120, gameMode: 'CLASSIC' }
+    });
+    await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
+    expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
+      focus: true,
+      tab: 'ally-scout',
       expand: true
     });
 

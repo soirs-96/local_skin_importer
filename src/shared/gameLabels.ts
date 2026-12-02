@@ -31,6 +31,9 @@ export const HOWLING_ABYSS_MAP_ID = 12;
 /** 大乱斗的队列编号 —— 版本之间会变,只能当第二判据。 */
 export const ARAM_QUEUE_ID = 450;
 
+/** 海克斯大乱斗（ARAM: Mayhem / KIWI）在嚎哭深渊（mapId=12）上的专属队列编号。 */
+export const HEXTECH_ARAM_QUEUE_ID = 2400;
+
 /**
  * 召唤师峡谷上的排位队列号 —— 用来在没有地图号时反推地图。
  *
@@ -150,9 +153,12 @@ export function laneLabel(lane: string): string {
 /**
  * 一局的「地图 · 队列」标题。
  *
- * 排位显示成「召唤师峡谷 · 单双排」;大乱斗只有一个名字,显示一次就够。
+ * 排位显示成「召唤师峡谷 · 单双排」;
+ * 嚎哭深渊明确区分「海克斯大乱斗(2400)」与「极地大乱斗(450)」。
  */
 export function gameTitle(mapId: number, queueId: number, queueType = ''): string {
+  if (isHextechAramGame({ mapId, queueId, queueType })) return '海克斯大乱斗';
+  if (mapId === HOWLING_ABYSS_MAP_ID) return '极地大乱斗';
   const map = mapIdLabel(mapId);
   const queue = queueNameLabel({ mapId, queueId, queueType, gameMode: '' });
   if (!map) return queue;
@@ -429,20 +435,40 @@ export function positionLabel(
 /**
  * 客户端自己给的对局模式串(Riot 的 gameMode)。
  *
- * 只认两个认得出来的:'CLASSIC' = 召唤师峡谷,'ARAM' = 大乱斗。
+ * CLASSIC = 召唤师峡谷, ARAM = 极地大乱斗, KIWI = 海克斯大乱斗。
  */
 export const LCU_GAME_MODE_LABELS: Record<string, string> = {
   CLASSIC: '召唤师峡谷',
-  ARAM: '大乱斗'
+  ARAM: '极地大乱斗',
+  KIWI: '海克斯大乱斗'
 };
 
 export function lcuGameModeLabel(gameMode: string): string {
   return LCU_GAME_MODE_LABELS[gameMode.toUpperCase()] ?? '';
 }
 
-/** 大乱斗 —— 没有上下路,位置那一栏就不该出现。 */
+/** 大乱斗（含普通极地大乱斗与海克斯大乱斗） —— 没有上下路,位置那一栏就不该出现。 */
 export function isAramMode(gameMode: string): boolean {
-  return gameMode.toUpperCase() === 'ARAM';
+  const upper = gameMode.toUpperCase();
+  return upper === 'ARAM' || upper === 'KIWI';
+}
+
+/**
+ * 这一局是不是海克斯大乱斗（ARAM: Mayhem）。
+ *
+ * 嚎哭深渊（mapId=12）+ queueId=2400 是海克斯大乱斗；
+ * 召唤师峡谷（mapId=11）+ queueId=2400 仍是普通匹配，不能误判。
+ */
+export function isHextechAramGame(game: {
+  mapId: number;
+  queueId: number;
+  gameMode?: string;
+  queueType?: string;
+}): boolean {
+  if (game.mapId === SUMMONERS_RIFT_MAP_ID) return false;
+  if (game.mapId === HOWLING_ABYSS_MAP_ID && game.queueId === HEXTECH_ARAM_QUEUE_ID) return true;
+  if (game.queueType && /海克斯大乱斗|MAYHEM/i.test(game.queueType)) return true;
+  return false;
 }
 
 /** 判定一局是什么模式要用的字段。 */
@@ -495,9 +521,10 @@ export function gameMapId(game: GameModeRef): number {
  * 认不出来就空着 —— 宁可少写一个词,也不写一个可能错的。
  */
 export function gameModeName(game: GameModeRef): string {
+  if (isHextechAramGame(game)) return '海克斯大乱斗';
   const mapId = gameMapId(game);
   if (mapId === SUMMONERS_RIFT_MAP_ID) return gameTitle(mapId, game.queueId, game.queueType);
-  if (mapId === HOWLING_ABYSS_MAP_ID) return '大乱斗';
+  if (mapId === HOWLING_ABYSS_MAP_ID) return '极地大乱斗';
   return '';
 }
 
