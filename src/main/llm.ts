@@ -87,40 +87,64 @@ export function getLlmStatus(): LlmStatus {
 
 interface ChatCompletionEnvelope {
   choices?: { message?: { content?: string } }[];
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+  };
+}
+
+export interface LlmCompleteOptions {
+  maxTokens?: number;
+  temperature?: number;
+}
+
+export interface LlmCompletionResult {
+  content: string;
+  usage: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  } | null;
 }
 
 /**
- * 调一次对话补全,返回正文。
+ * 调一次对话补全,返回正文与实测 Token 消耗。
  *
  * 错误统一成 {@link LlmError}:HTTP 错误带上状态码,网络错误带上原因 ——
  * 但**不把服务端原始 body 甩给用户**,里面可能有内部信息。
  */
-export async function complete(systemPrompt: string, userPrompt: string): Promise<string> {
+export async function completeWithUsage(
+  systemPrompt: string,
+  userPrompt: string,
+  options: LlmCompleteOptions = {}
+): Promise<LlmCompletionResult> {
   const apiKey = getLlmApiKey();
   if (!apiKey) throw new LlmError('未配置 LLM API Key');
 
   const url = `${DEFAULT_BASE_URL}/v1/chat/completions`;
+  const requestBody: Record<string, unknown> = {
+    model: DEFAULT_MODEL,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt }
+    ],
+    temperature: options.temperature ?? 0.7
+  };
+  if (typeof options.maxTokens === 'number' && options.maxTokens > 0) {
+    requestBody.max_tokens = Math.round(options.maxTokens);
+  }
+
   let response;
   try {
-    response = await axios.post<ChatCompletionEnvelope>(
-      url,
-      {
-        model: DEFAULT_MODEL,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ],
-        temperature: 0.7
+    response = await axios.post<ChatCompletionEnvelope>(url, requestBody, {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
       },
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        timeout: LLM_TIMEOUT_MS,
-        validateStatus: () => true
-      }
-    );
+      timeout: LLM_TIMEOUT_MS,
+      validateStatus: () => true
+    });
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : String(e);
     throw new LlmError(`LLM 请求失败:${message}`);
@@ -142,5 +166,27 @@ export async function complete(systemPrompt: string, userPrompt: string): Promis
   if (typeof content !== 'string' || !content.trim()) {
     throw new LlmError('LLM 响应格式不符合预期', response.status);
   }
-  return content;
+
+  const rawUsage = response.data?.usage;
+  const usage =
+    rawUsage &&
+    typeof rawUsage.prompt_tokens === 'number' &&
+    typeof rawUsage.completion_tokens === 'number'
+      ? {
+          promptTokens: rawUsage.prompt_tokens,
+          completionTokens: rawUsage.completion_tokens,
+          totalTokens:
+            typeof rawUsage.total_tokens === 'number'
+              ? rawUsage.total_tokens
+              : rawUsage.prompt_tokens + rawUsage.completion_tokens
+        }
+      : null;
+
+  return { content, usage };
+}
+
+/** 兼容旧调用方:仅返回补全正文。 */
+export async function complete(systemPrompt: string, userPrompt: string): Promise<string> {
+  const result = await completeWithUsage(systemPrompt, userPrompt);
+  return result.content;
 }

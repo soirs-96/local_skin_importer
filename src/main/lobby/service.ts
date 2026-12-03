@@ -295,6 +295,7 @@ export class LobbyService {
           nickname: frame.nickname,
           gameId: frame.gameId,
           zone: frame.zone,
+          zoneGroup: frame.zoneGroup ?? null,
           text: frame.text,
           createdAt: frame.createdAt
         };

@@ -189,7 +189,7 @@ export interface MySkinRating {
 /** 副窗口状态(置顶状态 + 当前激活标签页 + 是否处于 Mini 悬浮球折叠态)。 */
 export interface SettlementWindowState {
   pinned: boolean;
-  activeTab: 'lobby-prep' | 'ally-scout' | 'ai-recommend' | 'skin-picker' | 'settlement';
+  activeTab: 'lobby-prep' | 'ally-scout' | 'ai-recommend' | 'skin-picker' | 'in-game' | 'settlement';
   /** 是否已折叠为 56×56 边缘悬浮球(可选以兼容旧单测/旧状态对象) */
   collapsed?: boolean;
 }

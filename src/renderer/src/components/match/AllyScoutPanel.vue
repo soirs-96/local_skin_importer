@@ -28,14 +28,17 @@
       </div>
     </div>
 
-    <!-- 不在选人阶段时的空态引导 -->
-    <div v-if="board.allies.length === 0" class="scout-empty">
-      <span class="hx-diamond hx-diamond--blue" />
-      <p class="empty-title">等待进入禁用 / 选人阶段</p>
-      <p class="empty-desc">
-        进入选人后将立即透视我方 5 名队友的近期战绩、连胜/连败与表现分，帮你提前判断队友状态与禁选方向。
-      </p>
-    </div>
+    <!-- 不在选人阶段时的空态引导 + 提前自定义各位置自主发言 -->
+    <template v-if="board.allies.length === 0">
+      <div class="scout-empty">
+        <span class="hx-diamond hx-diamond--blue" />
+        <p class="empty-title">等待进入禁用 / 选人阶段</p>
+        <p class="empty-desc">
+          进入选人后将自动透视我方 5 名队友战绩并生成战前思路；空闲时可先在下方预设各位置快捷发言。
+        </p>
+      </div>
+      <RoleQuickChatCard :can-send="false" />
+    </template>
 
     <!-- 我方五人透视卡片 -->
     <template v-else>
@@ -229,11 +232,7 @@ const phaseBadgeText = computed<string>(() => {
 });
 
 const footTipText = computed<string>(() => {
-  const { ally, enemy } = pickedCount.value;
-  if (enemy === 0 && ally < 2) {
-    return '双方开始选人后将自动切换至「BP 教练」；进入对局后本页将常驻展示敌我十人战力。';
-  }
-  return '进入对局后本页将常驻保留敌我十人战力 · 可随时点右上角前往「BP 教练」查看阵容建议。';
+  return '敌我亮英雄后可随时点顶部「攻略」配符文出装；进入游戏后将自动切换至「对局」查看十人战力与闪现计时。';
 });
 
 function iconOf(row: ScoutPlayerRow): string | null {
@@ -465,14 +464,14 @@ function onRefresh(): void {
 }
 
 .scout-empty {
-  min-height: 240px;
+  min-height: 112px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 8px;
-  padding: 20px;
+  gap: 6px;
+  padding: 14px 16px;
   border: 1px dashed var(--hx-line);
   background: var(--hx-inset);
 }

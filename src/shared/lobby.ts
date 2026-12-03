@@ -42,8 +42,10 @@ export interface LobbyPlayer {
   gameId: string;
   /** 大区原始名 */
   zone: string;
-  /** 归一化之后的大区名;null = 认不出来。**「同大区」比的是它,不是 zone** */
+  /** 归一化之后的大区名;null = 认不出来。 */
   canonicalZone: string | null;
+  /** 所属合区互通组(如 联盟五区 / 艾欧尼亚);「同大区」与聊天频道按它聚合 */
+  zoneGroup?: string | null;
   avatarUrl: string;
   /** 游戏客户端原始阶段串;空 = 没采集到 */
   phase: string;
@@ -150,6 +152,8 @@ export interface LobbyMe {
   zone: string;
   /** 归一化之后的大区名;null = 认不出来 */
   canonicalZone: string | null;
+  /** 所属合区互通组(如 联盟五区 / 艾欧尼亚);null = 未绑定或认不出来 */
+  zoneGroup?: string | null;
   rankScore: number | null;
   rankLabel: string | null;
   collectionScore: number | null;
@@ -171,6 +175,8 @@ export interface LobbyMessage {
   nickname: string;
   gameId: string;
   zone: string;
+  /** 发言人所属合区互通组 */
+  zoneGroup?: string | null;
   text: string;
   /** 'yyyy-MM-dd HH:mm:ss' */
   createdAt: string;
@@ -218,6 +224,8 @@ export interface LobbyChatFrame {
   nickname: string;
   gameId: string;
   zone: string;
+  /** 发言人所属合区互通组 */
+  zoneGroup?: string | null;
   text: string;
   createdAt: string;
 }

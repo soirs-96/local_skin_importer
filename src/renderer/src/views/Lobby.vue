@@ -3,7 +3,7 @@
     <div class="page-head">
       <span class="hx-diamond" />
       <span class="page-title">开黑大厅</span>
-      <span class="page-hint">同一个大区的人,现在都在这儿</span>
+      <span class="page-hint">合区互通 · 同大区/同合区的人都在同一个频道</span>
       <el-tag v-if="state?.degraded" class="degraded-tag" type="warning" size="small">
         已降级为轮询模式
       </el-tag>
@@ -48,6 +48,13 @@
           <div class="card-header">
             <span class="hx-diamond" />
             <span class="hx-label">大厅聊天</span>
+            <span
+              v-if="myZoneGroupLabel"
+              class="room-zone-pill"
+              :title="myZoneGroupTooltip"
+            >
+              {{ myZoneGroupLabel }}
+            </span>
             <span class="status-text">最近 50 条</span>
           </div>
         </template>
@@ -58,6 +65,7 @@
           </div>
           <div v-for="m in messages" :key="m.id" class="chat-line">
             <span class="chat-time">{{ m.createdAt.slice(11, 16) }}</span>
+            <span v-if="m.zone" class="chat-zone">{{ m.zone }}</span>
             <span class="chat-name">{{ m.nickname || m.gameId || '无名召唤师' }}</span>
             <span class="chat-text">{{ m.text }}</span>
           </div>
@@ -262,21 +270,46 @@ const messages = computed<LobbyMessage[]>(() => state.value?.messages ?? []);
 const online = computed<LobbyPlayer[]>(() => state.value?.snapshot?.online ?? []);
 const offline = computed<LobbyPlayer[]>(() => state.value?.snapshot?.offline ?? []);
 
-/** 我的大区(归一化后的名字)—— 同大区筛选靠它。 */
-const myZone = computed<string>(() => me.value?.canonicalZone ?? '');
+/** 国服五大合区成员清单（用于提示语展示）。 */
+const ALLIANCE_MEMBERS: Record<string, string> = {
+  联盟一区: '祖安 · 皮尔特沃夫 · 巨神峰 · 教育网 · 男爵领域 · 均衡教派 · 影流 · 守望之海',
+  联盟二区: '卡拉曼达 · 暗影岛 · 征服之海 · 诺克萨斯 · 战争学院 · 雷瑟守备',
+  联盟三区: '班德尔城 · 裁决之地 · 水晶之痕 · 钢铁烈阳 · 皮城警备',
+  联盟四区: '比尔吉沃特 · 弗雷尔卓德 · 扭曲丛林',
+  联盟五区: '德玛西亚 · 无畏先锋 · 恕瑞玛 · 巨龙之巢'
+};
+
+/** 我的合区互通组（如 联盟五区 / 艾欧尼亚）—— 聊天频道与同大区筛选共用。 */
+const myZoneGroup = computed<string>(
+  () => me.value?.zoneGroup || me.value?.canonicalZone || ''
+);
+
+const myZoneGroupLabel = computed<string>(() => {
+  const group = myZoneGroup.value;
+  if (!group) return '未绑定大区';
+  const own = me.value?.canonicalZone || me.value?.zone || '';
+  if (own && own !== group) return `${group} · ${own}`;
+  return group;
+});
+
+const myZoneGroupTooltip = computed<string>(() => {
+  const group = myZoneGroup.value;
+  if (!group) return '在「皮肤同步」同步一次即可自动加入所属合区互通频道';
+  const members = ALLIANCE_MEMBERS[group];
+  return members ? `${group}互通大区：${members}` : `${group} 独立大区频道`;
+});
 
 /**
  * 列表里显示谁。
  *
- * <p>「同大区」这个筛选是**客户端**做的 —— 后端给的 offline 本来就是同大区的,
- * 在线列表里再按大区过滤一遍。两边都用后端归一化过的名字比。
+ * <p>「同大区」按合区互通组聚合 —— 例如德玛西亚与无畏先锋、恕瑞玛、巨龙之巢同属联盟五区。
  */
 const visibleOnline = computed<LobbyPlayer[]>(() => {
   if (scope.value === 'all') return online.value;
-  if (!myZone.value) return online.value;
-  // 比的是**归一化后**的大区 —— 库里「艾欧尼亚」和「艾欧尼亚专区」是同一个大区,
-  // 直接比原始串会把同区的人漏掉(后端已经归一化过一次,别在前端再各判一次)。
-  return online.value.filter((p) => p.canonicalZone === myZone.value);
+  if (!myZoneGroup.value) return online.value;
+  return online.value.filter(
+    (p) => (p.zoneGroup || p.canonicalZone) === myZoneGroup.value
+  );
 });
 
 watch(messages, async () => {
@@ -552,6 +585,15 @@ function initialOf(player: LobbyPlayer): string {
   font-size: 12px;
   color: var(--hx-text-dim);
 }
+.room-zone-pill {
+  padding: 1px 7px;
+  font-size: 10.5px;
+  color: var(--hx-gold-bright);
+  border: 1px solid var(--hx-line-strong);
+  background: var(--hx-tint-gold-faint);
+  border-radius: 2px;
+  white-space: nowrap;
+}
 .page-head {
   display: flex;
   align-items: center;
@@ -704,6 +746,18 @@ function initialOf(player: LobbyPlayer): string {
 .chat-time {
   color: var(--hx-text-faint);
   font-family: monospace;
+  flex-shrink: 0;
+}
+.chat-zone {
+  padding: 0 5px;
+  height: 18px;
+  line-height: 16px;
+  align-self: center;
+  font-size: 10px;
+  color: var(--hx-gold);
+  border: 1px solid rgba(200, 170, 110, 0.35);
+  background: rgba(200, 170, 110, 0.08);
+  border-radius: 2px;
   flex-shrink: 0;
 }
 .chat-name {

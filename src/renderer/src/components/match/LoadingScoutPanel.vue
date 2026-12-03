@@ -20,6 +20,15 @@
       </div>
     </div>
 
+    <!-- AI 双方阵容与前中后期胜率波动分析（置顶常驻，按需触发，同局缓存复用） -->
+    <MatchCompAnalysisCard
+      :game-mode="resolvedGameMode"
+      :ally-champions="allyChampionNames"
+      :enemy-champions="enemyChampionNames"
+      :my-champion="myChampionName"
+      :roster-highlights="rosterHighlights"
+    />
+
     <div v-if="fetchingOpponents && opponents.length === 0" class="scout-empty">
       <span class="hx-diamond hx-diamond--blue" />
       <p class="empty-title">正在读取敌我十人阵容与战力…</p>
@@ -28,13 +37,13 @@
     <template v-else-if="opponents.length === 0">
       <div class="scout-empty">
         <span class="hx-diamond" />
-        <p class="empty-title">等待进入选人或对局</p>
+        <p class="empty-title">等待进入加载或对局</p>
         <p class="empty-desc">
-          选人阶段自动透视我方 5 名队友并生成战前思路；进入加载与对局后将在此常驻展示敌我十人战力。
+          进入读条与正式对局后，这里将常驻展示敌我十人战力透视，下方闪现计时与快捷话术热键也会自动生效。
         </p>
       </div>
-      <!-- 空闲时可提前预设各位置快捷发言，进选人房后自动切到对应位置一键发送 -->
-      <RoleQuickChatCard :can-send="false" />
+      <!-- 空闲时可随时查看/开关敌方闪现计时(Alt+1~5)与局内快捷话术 -->
+      <InGameQuickChatBar />
     </template>
 
     <div v-else class="teams-stack">
@@ -178,16 +187,18 @@ import { rosterFromOpponent, type RosterPlayer } from '../../../../shared/roster
 import { useBrokenIcons } from '../../composables/useBrokenIcons';
 import { useRosterScores } from '../../composables/useRosterScores';
 import { buildLoadingScoutBoard } from '../../composables/loadingScoutLogic';
-import RoleQuickChatCard from './RoleQuickChatCard.vue';
 import InGameQuickChatBar from './InGameQuickChatBar.vue';
+import MatchCompAnalysisCard from './MatchCompAnalysisCard.vue';
 
 const props = defineProps<{
   mastery: ChampionMastery[];
   matchState?: MatchState;
   gameflowPhase?: string;
+  gameMode?: string;
 }>();
 
 const opponents = shallowRef<Opponent[]>([]);
+const queueType = ref<string>('');
 const fetchingOpponents = ref(false);
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 const { isBroken, markBroken } = useBrokenIcons();
@@ -216,6 +227,58 @@ const board = computed(() =>
   )
 );
 
+const resolvedGameMode = computed<string>(() => {
+  const raw = (props.gameMode || queueType.value || '').toUpperCase();
+  if (raw.includes('ARAM') || raw.includes('KIWI')) return '极地大乱斗';
+  if (raw.includes('URF')) return '无限火力';
+  if (raw.includes('CHERRY') || raw.includes('ARENA')) return '斗魂竞技场';
+  if (raw.includes('FLEX')) return '5v5 灵活排位';
+  if (raw.includes('SOLO') || raw.includes('RANKED')) return '5v5 单双排';
+  return '5v5 召唤师峡谷';
+});
+
+const allyChampionNames = computed<string[]>(() =>
+  board.value.allies.map((r) => r.championName).filter(Boolean)
+);
+
+const enemyChampionNames = computed<string[]>(() =>
+  board.value.enemies.map((r) => r.championName).filter(Boolean)
+);
+
+const myChampionName = computed<string>(
+  () => board.value.allies.find((r) => r.isSelf)?.championName ?? ''
+);
+
+/** 从十人战力榜提炼最多 2 条精简亮点给 AI 参考，控制 Token 增量在 25 字内。 */
+const rosterHighlights = computed<string[]>(() => {
+  const items: string[] = [];
+  const allyHot =
+    board.value.allies.find((r) => r.isCarry) ??
+    board.value.allies.find((r) => r.streak?.kind === 'win');
+  if (allyHot?.championName) {
+    const tags = [
+      allyHot.isCarry ? '大腿' : '',
+      allyHot.streak?.kind === 'win' ? allyHot.streak.label : ''
+    ].filter(Boolean);
+    if (tags.length > 0) {
+      items.push(`我方${allyHot.championName}(${tags.join('/')})`);
+    }
+  }
+  const enemyHot =
+    board.value.enemies.find((r) => r.isCarry) ??
+    board.value.enemies.find((r) => r.streak?.kind === 'win');
+  if (enemyHot?.championName) {
+    const tags = [
+      enemyHot.isCarry ? '重点盯防' : '',
+      enemyHot.streak?.kind === 'win' ? enemyHot.streak.label : ''
+    ].filter(Boolean);
+    if (tags.length > 0) {
+      items.push(`敌方${enemyHot.championName}(${tags.join('/')})`);
+    }
+  }
+  return items.slice(0, 2);
+});
+
 function scoreClass(val: number | null): string {
   if (val === null) return '';
   if (val >= 7.2) return 'is-high';
@@ -236,8 +299,10 @@ async function loadOpponents(allowRetry = false): Promise<void> {
   try {
     const snap = await window.api.getOpponents();
     opponents.value = snap?.opponents ?? [];
+    queueType.value = snap?.queueType ?? '';
   } catch {
     opponents.value = [];
+    queueType.value = '';
   } finally {
     fetchingOpponents.value = false;
   }

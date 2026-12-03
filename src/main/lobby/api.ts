@@ -48,6 +48,7 @@ function normalizePlayer(raw: unknown): LobbyPlayer {
     gameId: str(p.gameId),
     zone: str(p.zone),
     canonicalZone: str(p.canonicalZone) || null,
+    zoneGroup: str(p.zoneGroup) || null,
     avatarUrl: str(p.avatarUrl),
     phase: str(p.phase),
     online: p.online === true,
@@ -82,6 +83,7 @@ function normalizeMe(raw: unknown): LobbyMe | null {
     nickname: str(m.nickname),
     zone: str(m.zone),
     canonicalZone: str(m.canonicalZone) || null,
+    zoneGroup: str(m.zoneGroup) || null,
     rankScore: numOrNull(m.rankScore),
     rankLabel: str(m.rankLabel) || null,
     collectionScore: numOrNull(m.collectionScore),
@@ -97,6 +99,7 @@ function normalizeMessage(raw: unknown): LobbyMessage {
     nickname: str(m.nickname),
     gameId: str(m.gameId),
     zone: str(m.zone),
+    zoneGroup: str(m.zoneGroup) || null,
     text: str(m.text),
     createdAt: str(m.createdAt)
   };

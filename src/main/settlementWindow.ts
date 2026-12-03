@@ -10,17 +10,19 @@ import {
 } from '../shared/skinPicker';
 
 /**
- * 对局伴侣副窗口(集成「大厅备战」「战绩OB」「BP 教练」「选皮推荐」「局末打分」5 个全生命周期标签页 + Mini 悬浮球模式)。
+ * 对局伴侣副窗口 —— 严格按一局游戏从左到右的 6-Tab 线性全生命周期：
+ *   「大厅」→「选人」→「攻略」→「选皮」→「对局」→「结算」→（回到）「大厅」
  *
- * 独立于主窗口的轻量无边框卡片窗:
- * - 大厅 / 空闲(`idle` / `lobby`):手动打开或客户端刚连上时默认停留在「大厅备战」;
- * - 进入选人阶段(禁用/未出阵容):不抢焦点(`showInactive`)自动弹出并切至「战绩OB」查看我方 5 人;
- * - 双方开始选人且尚未锁定:自动切换至「BP 教练」;
- * - 选人阶段锁定英雄(`champ_select` && `locked`):自动展开(若处于悬浮球)并无缝切换至「选皮推荐」;
- * - 读条加载期与正式对局(`GameStart` / `InProgress` / `in_game`):切至「战绩OB」常驻保留「本局战力透视」十人卡片,
- *   不再进图自动隐藏,由玩家随时查看或手动折叠为 Mini 悬浮球;
- * - 对局结束(`settlement`):自动展开并切到「局末打分」;
- * - Mini 悬浮球模式:支持一键折叠为 56×56 边缘贴靠圆球,点击或触发选人锁定/局末结算自动恢复完整卡片。
+ * 切换原则（温和、单向、绝不跟用户抢页面）：
+ * - 大厅 / 空闲(`idle` / `lobby`):默认落位「大厅」;选人秒退回大厅时温和切回「大厅」,不再粗暴关窗;
+ * - 进入选人阶段(`champ_select`):不抢焦点弹出「选人」(看我方5人/战前思路/位置自主发言);
+ *   敌我亮英雄时仅在顶部「攻略」亮蓝点提醒,不再 2 秒后强行跳走打断发话;
+ * - 峡谷锁定英雄(`champ_select` && `locked`):若玩家未手动切去别页,顺畅切至「选皮」(每个锁定英雄仅切一次);
+ *   大乱斗一进来即自动锁定的模式优先落位「选人」,不直接跳过队友透视;
+ * - 读条加载与正式对局(`GameStart` / `InProgress` / `in_game`):切至独立「对局」Tab,
+ *   常驻展示敌我十人战力 + 敌方闪现计时(Alt+1~5) + 局内快捷话术,不再进图自动隐藏;
+ * - 对局结束(`settlement`):自动展开(若处于悬浮球)并切到「结算」四维打分;
+ * - 渲染进程手动点击任意 Tab 会同步回主进程,主进程在同阶段内绝不覆写用户选择。
  */
 
 export const SETTLEMENT_WINDOW_WIDTH = 520;
@@ -47,10 +49,10 @@ export interface Rect {
  */
 export function isLoadingPhaseSnapshot(snapshot: MatchSnapshot): boolean {
   const phase = snapshot.gameflowPhase ?? '';
-  const hasLiveFrames = snapshot.live !== null && snapshot.live.gameTime > 0;
+  const hasLiveFrames = snapshot.live != null && snapshot.live.gameTime > 0;
   if (hasLiveFrames) return false;
   if (phase === 'GameStart' || phase === 'InProgress') return true;
-  if (snapshot.state === 'in_game' && snapshot.live !== null && snapshot.live.gameTime <= 0) {
+  if (snapshot.state === 'in_game' && snapshot.live != null && snapshot.live.gameTime <= 0) {
     return true;
   }
   return false;
@@ -76,7 +78,7 @@ export function hasChampSelectPicks(snapshot: MatchSnapshot): boolean {
  */
 export function isLiveInGameSnapshot(snapshot: MatchSnapshot): boolean {
   if (snapshot.state !== 'in_game') return false;
-  if (snapshot.live !== null) return snapshot.live.gameTime > 0;
+  if (snapshot.live != null) return snapshot.live.gameTime > 0;
   const phase = snapshot.gameflowPhase ?? '';
   return phase !== 'GameStart' && phase !== 'InProgress';
 }
@@ -199,14 +201,16 @@ class SettlementWindowManager {
   private lastMatchState: MatchState | null = null;
   /** 最近一次弹出局末打分窗的时间戳 */
   private lastSettlementOpenedAt = 0;
-  /** 本次选人阶段是否已自动弹出过「队友透视」 —— 避免玩家关掉后每 2 秒又顶出来 */
+  /** 本次选人阶段是否已自动弹出过「选人」 —— 避免玩家关掉后每 2 秒又顶出来 */
   private poppedAllyScoutForChampSelect = false;
-  /** 本次选人阶段是否已自动切到过「AI 推荐」 —— 允许玩家手动点回「队友透视」 */
-  private poppedAiForChampSelect = false;
-  /** 本次选人阶段已自动切到「选皮推荐」的锁定英雄 ID(0 = 尚未切过) —— 允许玩家手动点回「AI 推荐」 */
+  /** 本次选人阶段是否经历过未锁定状态（用于区分正常峡谷 BP 锁定 vs 大乱斗进房即锁定） */
+  private champSelectSawUnlocked = false;
+  /** 本次选人阶段已自动切到「选皮」的锁定英雄 ID(0 = 尚未切过) */
   private poppedSkinPickerChampId = 0;
-  /** 本次读条加载期是否已触发过「本局战力透视」自动展示 */
-  private poppedLoadingScout = false;
+  /** 本局是否已触发过「对局」Tab 自动展示 */
+  private poppedInGameTab = false;
+  /** 当前阶段内用户是否手动切过 Tab（尊重用户主动切换，不在同阶段内强行抢走） */
+  private userPickedTabInPhase = false;
 
   /** 判断某个 BrowserWindow 实例是不是当前副窗口(用于主窗口聚焦查找)。 */
   isWindow(candidate: BrowserWindow): boolean {
@@ -215,6 +219,16 @@ class SettlementWindowManager {
 
   getState(): SettlementWindowState {
     return { pinned: this.pinned, activeTab: this.activeTab, collapsed: this.collapsed };
+  }
+
+  /**
+   * 同步渲染进程手动点击的标签页：
+   * 让主进程始终掌握真实 activeTab，并在当前阶段内尊重用户的手动选择。
+   */
+  setActiveTab(tab: SecondaryWindowTab): SettlementWindowState {
+    this.activeTab = tab;
+    this.userPickedTabInPhase = true;
+    return this.getState();
   }
 
   /**
@@ -387,16 +401,19 @@ class SettlementWindowManager {
   }
 
   /**
-   * 选人阶段锁定英雄:若处于悬浮球则自动恢复为完整卡片,以不抢焦点方式弹出并切到「选皮推荐」标签页,
+   * 选人阶段锁定英雄:若处于悬浮球则自动恢复为完整卡片,以不抢焦点方式切到「选皮」标签页,
    * 不打断玩家在英雄联盟客户端里配符文、换召唤师技能。
-   * 同一英雄在一次选人中只自动切换一次,确保玩家能随时手动点回「AI 推荐」抄天赋出装。
+   * - 同一英雄只切一次；
+   * - 若玩家已主动切去「攻略」抄符文/出装，不强行抢走页面。
    */
   handleChampionLocked(championId = 0): void {
     const key = championId > 0 ? championId : -1;
     if (this.poppedSkinPickerChampId === key) return;
     this.poppedSkinPickerChampId = key;
     this.poppedAllyScoutForChampSelect = true;
-    this.poppedAiForChampSelect = true;
+    if (this.userPickedTabInPhase && this.activeTab === 'ai-recommend') {
+      return;
+    }
     this.open({ focus: false, tab: 'skin-picker', expand: true });
   }
 
@@ -421,13 +438,12 @@ class SettlementWindowManager {
   }
 
   /**
-   * 跟随完整对局快照自动编排副窗口全生命周期:
-   * - 读条加载期与正式对局(`GameStart` / `InProgress` / `in_game`):不自动隐藏,每局首次进入时
-   *   自动切至「战绩OB」(保留本局敌我十人战力透视),玩家可随时查看或手动折叠/关闭(保留局末 30s 保护期);
-   * - 大厅/空闲(`idle` / `lobby`):客户端刚连上时默认落位「大厅备战」;
-   * - 选人禁用/未出阵容:首次进入本轮选人时以不抢焦点方式弹出「战绩OB」;
-   * - 选人双方开始出阵容且未锁定:自动切至「BP 教练」;
-   * - 选人已锁定英雄(`champ_select` && `locked`):自动展开并无缝切换至「选皮推荐」(每个锁定英雄只切一次)。
+   * 跟随完整对局快照自动编排副窗口 6-Tab 线性全生命周期:
+   *  1. 大厅 / 空闲 →「大厅」(lobby-prep)
+   *  2. 进入选人 →「选人」(ally-scout)；敌我亮英雄仅点亮「攻略」提示点，不抢走当前页
+   *  3. 峡谷锁定英雄 →「选皮」(skin-picker)（每个英雄仅切一次；大乱斗进房即锁定则先落位「选人」）
+   *  4. 读条加载 / 正式对局 →「对局」(in-game)（常驻十人战力 + 闪现计时 + 快捷话术，不自动隐藏）
+   *  5. 对局结束 →「结算」(settlement)（自动展开，30s 保护期防残留 2999 误切）
    */
   handleMatchSnapshot(snapshot: MatchSnapshot): void {
     const inLiveGame = isLiveInGameSnapshot(snapshot);
@@ -436,54 +452,60 @@ class SettlementWindowManager {
     if (inLoading || inLiveGame) {
       this.lastMatchState = inLiveGame ? 'in_game' : snapshot.state;
       this.poppedAllyScoutForChampSelect = false;
-      this.poppedAiForChampSelect = false;
+      this.champSelectSawUnlocked = false;
       this.poppedSkinPickerChampId = 0;
 
       const inSettlementGrace =
         this.activeTab === 'settlement' &&
         Date.now() - this.lastSettlementOpenedAt < POST_SETTLEMENT_GRACE_MS;
-      if (!inSettlementGrace && !this.poppedLoadingScout) {
-        this.poppedLoadingScout = true;
-        this.open({ focus: false, tab: 'ally-scout' });
+      if (!inSettlementGrace && !this.poppedInGameTab) {
+        this.poppedInGameTab = true;
+        this.userPickedTabInPhase = false;
+        this.open({ focus: false, tab: 'in-game' });
       }
       return;
     }
 
-    this.poppedLoadingScout = false;
+    this.poppedInGameTab = false;
     this.handleMatchState(snapshot.state);
 
     if (snapshot.state === 'champ_select') {
       const locked = snapshot.champSelect?.myChampionLocked === true;
-      if (locked) {
-        this.handleChampionLocked(snapshot.champSelect?.myChampionId ?? 0);
-        return;
-      }
-      if (hasChampSelectPicks(snapshot)) {
-        this.poppedAllyScoutForChampSelect = true;
-        if (!this.poppedAiForChampSelect) {
-          this.poppedAiForChampSelect = true;
-          this.open({ focus: false, tab: 'ai-recommend' });
+      if (!locked) {
+        this.champSelectSawUnlocked = true;
+        if (!this.poppedAllyScoutForChampSelect) {
+          this.poppedAllyScoutForChampSelect = true;
+          this.userPickedTabInPhase = false;
+          this.open({ focus: false, tab: 'ally-scout' });
         }
         return;
       }
-      if (!this.poppedAllyScoutForChampSelect) {
+
+      // 进选人房第一帧就已锁定（典型场景：大乱斗/海克斯大乱斗自动分英雄）→
+      // 优先落位「选人」看队友战绩与发战前思路，不直接跳过「选人」抢去「选皮」。
+      if (!this.poppedAllyScoutForChampSelect && !this.champSelectSawUnlocked) {
         this.poppedAllyScoutForChampSelect = true;
+        this.userPickedTabInPhase = false;
         this.open({ focus: false, tab: 'ally-scout' });
+        return;
       }
+
+      // 正常召唤师峡谷从「未锁定 → 锁定英雄」→ 顺畅切至「选皮」（每个英雄仅切一次）
+      this.handleChampionLocked(snapshot.champSelect?.myChampionId ?? 0);
       return;
     }
 
     this.poppedAllyScoutForChampSelect = false;
-    this.poppedAiForChampSelect = false;
+    this.champSelectSawUnlocked = false;
     this.poppedSkinPickerChampId = 0;
   }
 
   /**
-   * 跟随对局阶段自动编排副窗口隐藏与默认落位:
-   * - 客户端刚连上(`null`/`idle` → `lobby`):默认落位「大厅备战」(不打断局末打分);
-   * - 进入对局(`in_game`):不再自动关闭副窗口,保留「战绩OB」供玩家随时查看本局战力透视;
+   * 跟随对局阶段自动编排副窗口默认落位:
+   * - 客户端刚连上(`null`/`idle` → `lobby`):默认落位「大厅」(不打断局末打分);
+   * - 进入对局(`in_game`):不再自动关闭副窗口,由「对局」Tab 常驻承载十人战力与闪现计时;
    * - 选人秒退回到大厅/空闲(`champ_select → lobby/idle`):若当前停在选人相关标签,
-   *   收起副窗口并将下次打开默认标签重置为「大厅备战」。
+   *   温和切回「大厅」而不是粗暴关闭窗口，方便玩家无缝续排下一把。
    */
   handleMatchState(state: MatchState): void {
     const prev = this.lastMatchState;
@@ -491,13 +513,26 @@ class SettlementWindowManager {
 
     if (state !== 'champ_select') {
       this.poppedAllyScoutForChampSelect = false;
-      this.poppedAiForChampSelect = false;
+      this.champSelectSawUnlocked = false;
       this.poppedSkinPickerChampId = 0;
     }
 
     if (state === 'in_game') {
+      const inSettlementGrace =
+        this.activeTab === 'settlement' &&
+        Date.now() - this.lastSettlementOpenedAt < POST_SETTLEMENT_GRACE_MS;
+      if (!inSettlementGrace && !this.poppedInGameTab) {
+        this.poppedInGameTab = true;
+        this.activeTab = 'in-game';
+        this.userPickedTabInPhase = false;
+        if (this.win && !this.win.isDestroyed()) {
+          this.win.webContents.send(SECONDARY_WINDOW_TAB_CHANNEL, 'in-game');
+        }
+      }
       return;
     }
+
+    this.poppedInGameTab = false;
 
     if (
       prev === 'champ_select' &&
@@ -507,7 +542,10 @@ class SettlementWindowManager {
         this.activeTab === 'ally-scout')
     ) {
       this.activeTab = 'lobby-prep';
-      this.close();
+      this.userPickedTabInPhase = false;
+      if (this.win && !this.win.isDestroyed()) {
+        this.win.webContents.send(SECONDARY_WINDOW_TAB_CHANNEL, 'lobby-prep');
+      }
       return;
     }
 
@@ -517,6 +555,7 @@ class SettlementWindowManager {
         Date.now() - this.lastSettlementOpenedAt < POST_SETTLEMENT_GRACE_MS;
       if (!inSettlementGrace && this.activeTab !== 'settlement') {
         this.activeTab = 'lobby-prep';
+        this.userPickedTabInPhase = false;
         if (this.win && !this.win.isDestroyed()) {
           this.win.webContents.send(SECONDARY_WINDOW_TAB_CHANNEL, 'lobby-prep');
         }
@@ -526,7 +565,7 @@ class SettlementWindowManager {
 
   /**
    * 主进程收到一条局末结算事件时的统一入口:
-   * - 新的一局(key 变化):自动展开(若处于悬浮球)并弹出副窗口切到「局末打分」推送事件;
+   * - 新的一局(key 变化):自动展开(若处于悬浮球)并弹出副窗口切到「结算」推送事件;
    * - 同一局补齐段(key 未变):仅在副窗口仍打开时推送更新,不再把已关掉的窗口重新弹出来。
    */
   handleSettlement(local: LocalSettlement): void {
@@ -535,6 +574,7 @@ class SettlementWindowManager {
     if (isNewMatch) {
       this.lastOpenedKey = local.key;
       this.lastSettlementOpenedAt = Date.now();
+      this.userPickedTabInPhase = false;
       const win = this.open({ focus: true, tab: 'settlement', expand: true });
       win.webContents.send(SETTLEMENT_CHANNEL, local);
       // 如果窗口刚创建尚未挂载监听器,挂载后 SettlementWindow.vue 也会主动调 getSettlement() 拿完整数据
@@ -558,9 +598,10 @@ class SettlementWindowManager {
     this.lastMatchState = null;
     this.lastSettlementOpenedAt = 0;
     this.poppedAllyScoutForChampSelect = false;
-    this.poppedAiForChampSelect = false;
+    this.champSelectSawUnlocked = false;
     this.poppedSkinPickerChampId = 0;
-    this.poppedLoadingScout = false;
+    this.poppedInGameTab = false;
+    this.userPickedTabInPhase = false;
   }
 }
 

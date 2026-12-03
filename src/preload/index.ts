@@ -67,7 +67,17 @@ import {
   type InGameQuickChatConfig,
   type InGameQuickChatState
 } from '../shared/inGameQuickChat';
+import type { CompAnalysisRequest, CompAnalysisState } from '../shared/compAnalysis';
 
+export type {
+  CompAnalysisRequest,
+  CompAnalysisState,
+  CompPowerTrend,
+  CompStageAdvice,
+  CompTokenUsage,
+  CompWinRates,
+  ParsedCompAnalysis
+} from '../shared/compAnalysis';
 export type { AutoAcceptState, AutoAcceptStatus } from '../shared/autoAccept';
 export type { RegionUser, RegionUsersQuery, RegionUsersResult } from '../shared/regionUsers';
 export type {
@@ -483,6 +493,9 @@ const api = {
   /** 取对局浮窗状态(置顶状态 + 当前标签页) */
   getSettlementWindowState: (): Promise<SettlementWindowState> =>
     invoke('settlement:get-window-state'),
+  /** 同步渲染进程手动点击的标签页回主进程 */
+  setSettlementActiveTab: (tab: SecondaryWindowTab): Promise<SettlementWindowState> =>
+    invoke('settlement:set-tab', { tab }),
   /** 切换对局浮窗是否置顶 */
   setSettlementWindowPinned: (pinned: boolean): Promise<SettlementWindowState> =>
     invoke('settlement:set-pinned', { pinned }),
@@ -579,6 +592,14 @@ const api = {
       ipcRenderer.removeListener(MATCH_STATE_CHANNEL, listener);
     };
   },
+
+  // ---- 对局双方阵容 AI 分析（方案 A：官方代理网关 + 自定义 Key 兜底） --------
+  /** 读取主进程缓存的本局 AI 双方阵容分析结果 */
+  getCompAnalysis: (): Promise<CompAnalysisState> => invoke('match:get-comp-analysis'),
+  /** 触发 AI 分析敌我双方前/中/后期节奏与胜率波动曲线 */
+  analyzeComp: (
+    payload: CompAnalysisRequest & { force?: boolean }
+  ): Promise<CompAnalysisState> => invoke('match:analyze-comp', payload),
 
   // ---- OP.GG 风格英雄攻略 ---------------------------------------------------
   /** 获取全量英雄搜索清单（离线/未开客户端也可用） */

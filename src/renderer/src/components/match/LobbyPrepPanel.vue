@@ -39,7 +39,7 @@
           <span v-if="myZoneLabel && myZoneLabel !== '同大区'" class="zone-chip">
             {{ myZoneLabel }}
           </span>
-          <span class="phase-pill" :class="phasePillClass">{{ phaseText }}</span>
+          <span class="phase-pill" :class="phasePillClass">{{ displayPhaseText }}</span>
         </div>
       </div>
 
@@ -235,7 +235,8 @@ import { ElMessage } from 'element-plus';
 import {
   ACCEPT_DELAY_OPTIONS,
   DEFAULT_ACCEPT_DELAY_SECONDS,
-  countdownRemaining
+  countdownRemaining,
+  phaseLabel
 } from '../../../../shared/autoAccept';
 import { lcuIconUrl } from '../../../../shared/icons';
 import {
@@ -267,12 +268,29 @@ const {
   state: autoState,
   enabled: autoEnabled,
   statusText,
-  phaseText,
   countdownText,
   countdownActive,
   toggle: toggleAutoAccept,
   setDelay: setAutoAcceptDelay
 } = useAutoAccept();
+
+/**
+ * 顶部大区右侧的「客户端当前状态」徽标：
+ * 优先取自动接受服务或对局轮询的实时 gameflowPhase（大厅/匹配中/英雄选择/对局中），
+ * 停留在客户端首页（gameflow/session 404 或 None）时兜底显示「大厅空闲」，不再出现空白「—」。
+ */
+const displayPhaseText = computed<string>(() => {
+  const rawPhase = (autoState.value?.phase || props.snapshot?.gameflowPhase || '').trim();
+  if (rawPhase) {
+    if (rawPhase === 'None') return '大厅空闲';
+    return phaseLabel(rawPhase);
+  }
+  const s = props.snapshot?.state;
+  if (s === 'in_game') return '对局进行中';
+  if (s === 'champ_select') return '英雄选择';
+  if (s === 'lobby') return '大厅空闲';
+  return summoner.value ? '大厅空闲' : '未连接';
+});
 
 // ---- 召唤师战前档案 ---------------------------------------------------------
 const summoner = computed(() => props.snapshot?.summoner ?? null);
@@ -521,11 +539,11 @@ const totalOnlineCount = computed<number>(
 const previewPlayers = computed<LobbyPlayer[]>(() => {
   const snap = lobbyState.value?.snapshot;
   if (!snap) return [];
-  const myZone = snap.me?.canonicalZone ?? null;
+  const myGroup = snap.me?.zoneGroup || snap.me?.canonicalZone || null;
   const myId = snap.me?.userId ?? -1;
   const candidates = snap.online.filter((p) => p.userId !== myId);
-  const sameZone = myZone
-    ? candidates.filter((p) => p.canonicalZone === myZone)
+  const sameZone = myGroup
+    ? candidates.filter((p) => (p.zoneGroup || p.canonicalZone) === myGroup)
     : candidates;
   const list = sameZone.length > 0 ? sameZone : candidates;
   return list.slice(0, 4);

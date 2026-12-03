@@ -25,52 +25,60 @@
             type="button"
             class="tab-btn"
             :class="{ 'is-active': activeTab === 'lobby-prep' }"
+            title="大厅备战：战力速览、自动接局、同步皮肤"
             @click="selectTab('lobby-prep')"
           >
-            <span>大厅备战</span>
+            <span>大厅</span>
             <span v-if="inLobbyPhase" class="tab-dot tab-dot--blue" />
           </button>
           <button
             type="button"
             class="tab-btn"
             :class="{ 'is-active': activeTab === 'ally-scout' }"
+            title="选人透视：队友战力、战前思路、位置快捷发言"
             @click="selectTab('ally-scout')"
           >
-            <span>战绩OB</span>
-            <span
-              v-if="
-                (inChampSelect && !isChampLocked && !hasDraftPicks) ||
-                inLoadingPhase ||
-                inGamePhase
-              "
-              class="tab-dot tab-dot--blue"
-            />
+            <span>选人</span>
+            <span v-if="inChampSelect && !isChampLocked" class="tab-dot tab-dot--blue" />
           </button>
           <button
             type="button"
             class="tab-btn"
             :class="{ 'is-active': activeTab === 'ai-recommend' }"
+            title="英雄攻略与 AI 选人：一键配符文、技能与出装"
             @click="selectTab('ai-recommend')"
           >
-            <span>BP 教练</span>
-            <span v-if="inChampSelect && !isChampLocked && hasDraftPicks" class="tab-dot tab-dot--blue" />
+            <span>攻略</span>
+            <span v-if="inChampSelect && hasDraftPicks" class="tab-dot tab-dot--blue" />
           </button>
           <button
             type="button"
             class="tab-btn"
             :class="{ 'is-active': activeTab === 'skin-picker' }"
+            title="选皮推荐：已拥有皮肤评分榜与一键换肤"
             @click="selectTab('skin-picker')"
           >
-            <span>选皮推荐</span>
+            <span>选皮</span>
             <span v-if="pickerSnapshot.active" class="tab-dot tab-dot--blue" />
           </button>
           <button
             type="button"
             class="tab-btn"
+            :class="{ 'is-active': activeTab === 'in-game' }"
+            title="局内实战：敌我十人战力、敌方闪现计时与快捷话术"
+            @click="selectTab('in-game')"
+          >
+            <span>对局</span>
+            <span v-if="inLoadingPhase || inGamePhase" class="tab-dot tab-dot--blue" />
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
             :class="{ 'is-active': activeTab === 'settlement' }"
+            title="局末打分：四维评分与精选锐评同步小程序"
             @click="selectTab('settlement')"
           >
-            <span>局末打分</span>
+            <span>结算</span>
             <span v-if="hasQueuedNext || view !== null" class="tab-dot tab-dot--gold" />
           </button>
         </nav>
@@ -115,21 +123,13 @@
         @go-guide="onGoHeroGuide"
       />
 
-      <!-- 战绩OB：选人阶段展示我方5人+队聊策略；进入加载与对局后常驻保留敌我十人战力透视，不再进图自动隐藏 -->
-      <template v-else-if="activeTab === 'ally-scout'">
-        <AllyScoutPanel
-          v-if="inChampSelect && matchSnapshot?.champSelect"
-          :champ-select="matchSnapshot.champSelect"
-          :mastery="matchSnapshot?.mastery ?? []"
-          @go-ai="selectTab('ai-recommend')"
-        />
-        <LoadingScoutPanel
-          v-else
-          :mastery="matchSnapshot?.mastery ?? []"
-          :match-state="matchSnapshot?.state"
-          :gameflow-phase="matchSnapshot?.gameflowPhase"
-        />
-      </template>
+      <!-- 选人：我方5人战力 + 战前赢法思路 + 位置自主发言（空态可提前自定义话术） -->
+      <AllyScoutPanel
+        v-else-if="activeTab === 'ally-scout'"
+        :champ-select="matchSnapshot?.champSelect ?? null"
+        :mastery="matchSnapshot?.mastery ?? []"
+        @go-ai="selectTab('ai-recommend')"
+      />
 
       <AiRecommendPanel
         v-else-if="activeTab === 'ai-recommend'"
@@ -145,6 +145,15 @@
         @update:prefs="(next) => (pickerPrefs = next)"
         @refresh="onRefreshPicker"
         @go-guide="onGoHeroGuide"
+      />
+
+      <!-- 对局：敌我十人常驻战力透视 + AI 双方阵容分析 + 敌方闪现计时(Alt+1~5) + 局内快捷话术 -->
+      <LoadingScoutPanel
+        v-else-if="activeTab === 'in-game'"
+        :mastery="matchSnapshot?.mastery ?? []"
+        :match-state="matchSnapshot?.state"
+        :gameflow-phase="matchSnapshot?.gameflowPhase"
+        :game-mode="matchSnapshot?.live?.gameMode"
       />
 
       <template v-else>
@@ -256,6 +265,9 @@ watch(collapsed, applyOrbTransparency, { immediate: true });
 
 function selectTab(tab: SecondaryWindowTab): void {
   activeTab.value = tab;
+  if (typeof window.api?.setSettlementActiveTab === 'function') {
+    void window.api.setSettlementActiveTab(tab).catch(() => {});
+  }
 }
 
 // ---- 局末结算状态 -----------------------------------------------------------
@@ -340,8 +352,8 @@ const orbStatus = computed<'gold' | 'cyan' | 'idle'>(() => {
 });
 
 const orbTooltip = computed<string>(() => {
-  if (inLoadingPhase.value) return '加载期十人战力就绪 · 点击查看战绩OB';
-  if (inGamePhase.value) return '对局进行中 · 点击查看战绩OB';
+  if (inLoadingPhase.value) return '加载期十人战力就绪 · 点击查看「对局」';
+  if (inGamePhase.value) return '对局进行中 · 点击查看「对局」与闪现计时';
   if (inChampSelect.value) return '选人阶段待处理 · 点击展开';
   if (hasQueuedNext.value || (activeTab.value === 'settlement' && view.value !== null)) {
     return '局末打分待处理 · 点击展开';
@@ -449,7 +461,8 @@ async function onDismiss(): Promise<void> {
     await loadLatestSettlement();
     return;
   }
-  closeWindow();
+  // 稍后再评回到「大厅」继续备战下一把（如需彻底关闭浮窗，点右上角 × 或按 Esc）
+  selectTab('lobby-prep');
 }
 
 let closeAfterSubmitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -466,13 +479,13 @@ async function onSubmitted(payload?: { curatedBonus?: boolean }): Promise<void> 
   if (closeAfterSubmitTimer) {
     clearTimeout(closeAfterSubmitTimer);
   }
-  // 命中 20 字精选锐评时多停留片刻，让玩家完整看到 +50 EXP 正反馈横幅
+  // 评分完成后自动回到「大厅」闭环备战下一局，不再粗暴销毁浮窗
   closeAfterSubmitTimer = setTimeout(
     () => {
       closeAfterSubmitTimer = null;
-      closeWindow();
+      selectTab('lobby-prep');
     },
-    curatedBonus ? 2400 : 900
+    curatedBonus ? 2400 : 1000
   );
 }
 

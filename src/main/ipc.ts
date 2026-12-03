@@ -24,6 +24,11 @@ import {
   requestRecommendation
 } from './match/recommendationService';
 import {
+  getCompAnalysisState,
+  requestCompAnalysis
+} from './match/compAnalyzer';
+import type { CompAnalysisRequest } from '../shared/compAnalysis';
+import {
   applyRunePageToLcu,
   applySummonerSpellsToLcu,
   getChampionGuide,
@@ -47,7 +52,6 @@ import { writeAutoAcceptPrefs } from './autoAcceptState';
 import { lobbyService } from './lobby/service';
 import { fetchLobbyPlayerProfile } from './lobby/profile';
 import {
-  hasChampSelectPicks,
   isLoadingPhaseSnapshot,
   settlementWindow
 } from './settlementWindow';
@@ -705,6 +709,32 @@ export function registerIpcHandlers(): void {
     return requestRecommendation(snapshot.champSelect, snapshot.champSelect.myRole);
   });
 
+  ipcMain.handle('match:get-comp-analysis', () => getCompAnalysisState());
+
+  ipcMain.handle(
+    'match:analyze-comp',
+    async (_event, payload: CompAnalysisRequest & { force?: boolean }) => {
+      if (typeof payload !== 'object' || payload === null) {
+        throw new Error('invalid comp analysis payload');
+      }
+      if (!Array.isArray(payload.allyChampions) || !Array.isArray(payload.enemyChampions)) {
+        throw new Error('invalid team champions');
+      }
+      return requestCompAnalysis(
+        {
+          gameMode: typeof payload.gameMode === 'string' ? payload.gameMode : '5v5 峡谷',
+          allyChampions: payload.allyChampions.filter((x): x is string => typeof x === 'string'),
+          enemyChampions: payload.enemyChampions.filter((x): x is string => typeof x === 'string'),
+          myChampion: typeof payload.myChampion === 'string' ? payload.myChampion : undefined,
+          rosterHighlights: Array.isArray(payload.rosterHighlights)
+            ? payload.rosterHighlights.filter((x): x is string => typeof x === 'string')
+            : undefined
+        },
+        { force: payload.force === true }
+      );
+    }
+  );
+
   // ---- OP.GG 风格英雄攻略（腾讯官方 CDN + LCU 一键符文/技能） ---------------
 
   ipcMain.handle('guide:get-champions', async () => getGuideChampionList());
@@ -762,14 +792,15 @@ export function registerIpcHandlers(): void {
 
   /** 手动打开(或唤起)对局伴侣副窗口。未指定标签时按当前阶段智能落位。 */
   ipcMain.handle('settlement:open', (_event, tab?: SecondaryWindowTab) => {
-    if (
-      tab !== undefined &&
-      tab !== 'lobby-prep' &&
-      tab !== 'ally-scout' &&
-      tab !== 'ai-recommend' &&
-      tab !== 'skin-picker' &&
-      tab !== 'settlement'
-    ) {
+    const VALID_TABS: SecondaryWindowTab[] = [
+      'lobby-prep',
+      'ally-scout',
+      'ai-recommend',
+      'skin-picker',
+      'in-game',
+      'settlement'
+    ];
+    if (tab !== undefined && !VALID_TABS.includes(tab)) {
       throw new Error('invalid tab');
     }
     let targetTab: SecondaryWindowTab;
@@ -777,16 +808,10 @@ export function registerIpcHandlers(): void {
       targetTab = tab;
     } else {
       const snap = matchPoller.getSnapshot();
-      if (snap?.state === 'champ_select') {
-        if (snap.champSelect?.myChampionLocked) {
-          targetTab = 'skin-picker';
-        } else if (hasChampSelectPicks(snap)) {
-          targetTab = 'ai-recommend';
-        } else {
-          targetTab = 'ally-scout';
-        }
-      } else if (snap && (snap.state === 'in_game' || isLoadingPhaseSnapshot(snap))) {
-        targetTab = 'ally-scout';
+      if (snap && (snap.state === 'in_game' || isLoadingPhaseSnapshot(snap))) {
+        targetTab = 'in-game';
+      } else if (snap?.state === 'champ_select') {
+        targetTab = snap.champSelect?.myChampionLocked ? 'skin-picker' : 'ally-scout';
       } else if (skinPickerService.getState().active) {
         targetTab = 'skin-picker';
       } else {
@@ -795,6 +820,27 @@ export function registerIpcHandlers(): void {
     }
     settlementWindow.open({ focus: true, tab: targetTab, expand: true });
     return { ok: true as const };
+  });
+
+  /** 同步渲染进程手动点击的标签页回主进程（避免自动编排覆写用户手动切换）。 */
+  ipcMain.handle('settlement:set-tab', (_event, payload: { tab?: unknown }) => {
+    const VALID_TABS: SecondaryWindowTab[] = [
+      'lobby-prep',
+      'ally-scout',
+      'ai-recommend',
+      'skin-picker',
+      'in-game',
+      'settlement'
+    ];
+    if (
+      typeof payload !== 'object' ||
+      payload === null ||
+      typeof payload.tab !== 'string' ||
+      !VALID_TABS.includes(payload.tab as SecondaryWindowTab)
+    ) {
+      throw new Error('invalid tab');
+    }
+    return settlementWindow.setActiveTab(payload.tab as SecondaryWindowTab);
   });
 
   /** 关闭局末结算副窗口。 */

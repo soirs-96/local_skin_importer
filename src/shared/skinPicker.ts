@@ -27,6 +27,7 @@ export type SecondaryWindowTab =
   | 'ally-scout'
   | 'ai-recommend'
   | 'skin-picker'
+  | 'in-game'
   | 'settlement';
 
 export interface SkinPickerPrefs {

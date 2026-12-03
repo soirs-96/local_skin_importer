@@ -88,6 +88,7 @@ const mocks = vi.hoisted(() => {
     settlementWindowOpen: vi.fn(),
     settlementWindowClose: vi.fn(),
     settlementWindowGetState: vi.fn(() => ({ pinned: true, activeTab: 'settlement' })),
+    settlementWindowSetActiveTab: vi.fn((tab: string) => ({ pinned: true, activeTab: tab })),
     settlementWindowSetPinned: vi.fn((pinned: boolean) => ({ pinned, activeTab: 'settlement' })),
     settlementWindowSetCollapsed: vi.fn((collapsed: boolean) => ({
       pinned: true,
@@ -279,6 +280,7 @@ vi.mock('../settlementWindow', async (importOriginal) => {
       open: mocks.settlementWindowOpen,
       close: mocks.settlementWindowClose,
       getState: mocks.settlementWindowGetState,
+      setActiveTab: mocks.settlementWindowSetActiveTab,
       setPinned: mocks.settlementWindowSetPinned,
       setCollapsed: mocks.settlementWindowSetCollapsed,
       moveOrb: mocks.settlementWindowMoveOrb,
@@ -594,6 +596,8 @@ describe('IPC wiring', () => {
       'match:get-ai-status',
       'match:get-recommendation',
       'match:recommend',
+      'match:get-comp-analysis',
+      'match:analyze-comp',
       'guide:get-champions',
       'guide:get-tier-list',
       'guide:get-rune-catalog',
@@ -603,6 +607,7 @@ describe('IPC wiring', () => {
       'champ-select:send-chat',
       'match:get-settlement',
       'settlement:open',
+      'settlement:set-tab',
       'settlement:close',
       'settlement:get-window-state',
       'settlement:set-pinned',
@@ -767,7 +772,7 @@ describe('IPC wiring', () => {
       expand: true
     });
 
-    // 选人阶段（敌方已开始选英雄且我方未锁）→ 默认落位「AI 推荐」
+    // 选人阶段（敌方已开始选英雄且我方未锁）→ 仍保持落位「选人」(ally-scout) 不抢走页面
     mocks.matchPollerGetSnapshot.mockReturnValue({
       state: 'champ_select',
       champSelect: {
@@ -779,7 +784,7 @@ describe('IPC wiring', () => {
     await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
     expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
       focus: true,
-      tab: 'ai-recommend',
+      tab: 'ally-scout',
       expand: true
     });
 
@@ -794,7 +799,7 @@ describe('IPC wiring', () => {
       expand: true
     });
 
-    // 对局进行中手动打开副窗口 → 默认落位「战绩OB」查看敌我十人战力透视
+    // 对局进行中手动打开副窗口 → 默认落位独立「对局」(in-game) Tab 查看十人战力与闪现计时
     mocks.matchPollerGetSnapshot.mockReturnValue({
       state: 'in_game',
       live: { summonerName: 'Me', currentGold: 500, gameTime: 120, gameMode: 'CLASSIC' }
@@ -802,9 +807,15 @@ describe('IPC wiring', () => {
     await expect(invoke('settlement:open')).resolves.toEqual({ ok: true });
     expect(mocks.settlementWindowOpen).toHaveBeenLastCalledWith({
       focus: true,
-      tab: 'ally-scout',
+      tab: 'in-game',
       expand: true
     });
+
+    await expect(invoke('settlement:set-tab', {}, { tab: 'in-game' })).resolves.toEqual({
+      pinned: true,
+      activeTab: 'in-game'
+    });
+    expect(mocks.settlementWindowSetActiveTab).toHaveBeenCalledWith('in-game');
 
     await expect(invoke('settlement:close')).resolves.toEqual({ ok: true });
     expect(mocks.settlementWindowClose).toHaveBeenCalledTimes(1);

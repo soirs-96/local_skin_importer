@@ -282,32 +282,35 @@ describe('settlementWindow', () => {
     expect(win.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it('hides on dodge back to lobby, but keeps window open on in_game without auto-hiding', () => {
+  it('switches gently back to lobby-prep on dodge and switches to in-game without closing on in_game', () => {
     // 选人阶段锁定弹出选皮窗
     settlementWindow.handleMatchState('champ_select');
     settlementWindow.handleChampionLocked();
-    const pickerWin = mocks.created[0];
-    expect(pickerWin.close).not.toHaveBeenCalled();
+    const win = mocks.created[0];
+    expect(win.close).not.toHaveBeenCalled();
 
-    // 选人秒退回到大厅 → 立刻收起选皮窗
+    // 选人秒退回到大厅 → 平滑切回「大厅」Tab，不突然关闭浮窗
     settlementWindow.handleMatchState('lobby');
-    expect(pickerWin.close).toHaveBeenCalledTimes(1);
+    expect(win.close).not.toHaveBeenCalled();
+    expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
+    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'lobby-prep');
 
-    // 进对局时不再自动关闭副窗口，由玩家随时在「战绩OB」查看战力透视
+    // 进对局时不再自动关闭副窗口，自动切至「对局」Tab
     settlementWindow.open({ focus: true, tab: 'ally-scout' });
-    const scoutWin = mocks.created[1];
     settlementWindow.handleMatchState('in_game');
-    expect(scoutWin.close).not.toHaveBeenCalled();
+    expect(win.close).not.toHaveBeenCalled();
+    expect(settlementWindow.getState().activeTab).toBe('in-game');
 
-    // 对局结束弹出局末打分窗 → 随后残留的 in_game 轮询不会误关它
+    // 对局结束切至「结算」Tab → 随后残留的 in_game 轮询不会误关它
     settlementWindow.handleSettlement(makeSettlement('game-end-1'));
-    const endWin = mocks.created[1];
     settlementWindow.handleMatchState('in_game');
-    expect(endWin.close).not.toHaveBeenCalled();
+    expect(win.close).not.toHaveBeenCalled();
+    expect(settlementWindow.getState().activeTab).toBe('settlement');
 
     // 退回大厅后保持打开,让玩家安心打完分
     settlementWindow.handleMatchState('lobby');
-    expect(endWin.close).not.toHaveBeenCalled();
+    expect(win.close).not.toHaveBeenCalled();
+    expect(settlementWindow.getState().activeTab).toBe('settlement');
   });
 
   it('keeps fresh settlement window open even if a late first in_game poll arrives during Victory linger', () => {
@@ -318,7 +321,7 @@ describe('settlementWindow', () => {
     expect(endWin.close).not.toHaveBeenCalled();
   });
 
-  it('auto-pops ally-scout on ban/0-pick champ_select, switches to ai-recommend once picks appear, then skin-picker on lock, and hides on leave', () => {
+  it('follows smooth 6-tab lifecycle: ally-scout on champ_select without forced jump to ai-recommend, skin-picker on Rift lock, lobby-prep on dodge, and in-game tab on match start', () => {
     const makeMember = (cellId: number, championId: number) => ({
       cellId,
       championId,
@@ -388,13 +391,13 @@ describe('settlementWindow', () => {
       true
     );
 
-    // 客户端刚连上(idle → lobby) → 默认停留在「大厅备战」
+    // 客户端刚连上(idle → lobby) → 默认停留在「大厅」
     settlementWindow.handleMatchSnapshot(makeSnap('idle'));
     settlementWindow.handleMatchSnapshot(makeSnap('lobby'));
     expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
     expect(mocks.created).toHaveLength(0);
 
-    // 进入选人（禁用/0选人阶段）→ 不抢焦点自动弹出「队友透视」
+    // 进入选人 → 不抢焦点自动弹出「选人」
     settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 0, enemyPicked: 0 }));
     expect(mocks.created).toHaveLength(1);
     const win = mocks.created[0];
@@ -403,55 +406,79 @@ describe('settlementWindow', () => {
     win.emit('ready-to-show');
     expect(win.showInactive).toHaveBeenCalledTimes(1);
 
-    // 禁用阶段继续轮询不会重复新建窗口或强切 AI 推荐
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 1, enemyPicked: 0 }));
-    expect(mocks.created).toHaveLength(1);
-    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
-
-    // 敌方开始选出英雄 → 自动切至「AI 推荐」（一次）
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 1, enemyPicked: 1 }));
-    expect(settlementWindow.getState().activeTab).toBe('ai-recommend');
-    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'ai-recommend');
-
-    // 选人阶段继续轮询不再强切 AI 推荐，允许玩家点回「队友透视」
+    // 敌方开始亮/选英雄 → 不强行抢走用户正在看的「选人」页（避免打断发战前思路/自主发言）
     win.webContents.send.mockClear();
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 2, enemyPicked: 2 }));
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 1, enemyPicked: 1 }));
+    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
     expect(win.webContents.send).not.toHaveBeenCalled();
 
-    // 锁定英雄 → 无缝切到「选皮推荐」
+    // 峡谷从「未锁定 → 锁定英雄」→ 顺畅切到「选皮」
     settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { locked: true, allyPicked: 3, enemyPicked: 2 }));
     expect(settlementWindow.getState().activeTab).toBe('skin-picker');
     expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'skin-picker');
 
-    // 同一锁定英雄重复轮询 / 回调不再强切,保证玩家可手动切回「AI 推荐」抄天赋出装
+    // 同一锁定英雄重复轮询 / 回调不再强切，保证玩家可手动切去「攻略」抄符文出装
     win.webContents.send.mockClear();
     settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { locked: true, allyPicked: 3, enemyPicked: 2 }));
     settlementWindow.handleChampionLocked(103);
     expect(win.webContents.send).not.toHaveBeenCalled();
 
-    // 离开选人回到大厅 → 自动收起且下次默认落位「大厅备战」
+    // 选人秒退回到大厅 → 不再粗暴关闭窗口，而是温和切回「大厅」继续备战下一把
     settlementWindow.handleMatchSnapshot(makeSnap('lobby'));
-    expect(win.close).toHaveBeenCalledTimes(1);
+    expect(win.close).not.toHaveBeenCalled();
     expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
+    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'lobby-prep');
 
-    // 下一轮选人（0选人禁用阶段）→ 再次弹出「队友透视」，秒退回大厅自动收起
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 0, enemyPicked: 0 }));
-    expect(mocks.created).toHaveLength(2);
+    // 大乱斗进房即自动锁定 → 优先落位「选人」看队友，不直接跳过「选人」抢到「选皮」
+    win.webContents.send.mockClear();
+    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { locked: true, allyPicked: 5, enemyPicked: 0 }));
     expect(settlementWindow.getState().activeTab).toBe('ally-scout');
-    settlementWindow.handleMatchSnapshot(makeSnap('lobby'));
-    expect(mocks.created[1].close).toHaveBeenCalledTimes(1);
-    expect(settlementWindow.getState().activeTab).toBe('lobby-prep');
 
-    // 离开选人进入对局 → 不自动关闭，直接切至「战绩OB」常驻保留本局战力透视
-    settlementWindow.handleMatchSnapshot(makeSnap('champ_select', { allyPicked: 0, enemyPicked: 1 }));
-    expect(mocks.created).toHaveLength(3);
-    expect(settlementWindow.getState().activeTab).toBe('ai-recommend');
+    // 离开选人进入对局 → 不自动关闭，直接切至独立「对局」(in-game) Tab 常驻保留十人战力与闪现计时
     settlementWindow.handleMatchSnapshot(makeSnap('in_game'));
-    expect(mocks.created[2].close).not.toHaveBeenCalled();
-    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
+    expect(win.close).not.toHaveBeenCalled();
+    expect(settlementWindow.getState().activeTab).toBe('in-game');
+    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'in-game');
   });
 
-  it('switches to ally-scout on GameStart / loading and keeps it open without auto-hiding when gameTime > 0', () => {
+  it('respects manual switch to ai-recommend when champion locks', () => {
+    const baseSnap = {
+      state: 'champ_select' as const,
+      summoner: null,
+      live: null,
+      champSelect: {
+        myTeam: [],
+        theirTeam: [],
+        myRole: 'MIDDLE',
+        myChampionId: 103,
+        myChampionLocked: false,
+        mySkinId: 0,
+        mySelectedSkinId: -1,
+        myCellId: 1,
+        bannedChampions: []
+      },
+      ranked: [],
+      recent: null,
+      mastery: [],
+      rankedSource: null,
+      wsStatus: 'connected' as const,
+      lastError: null,
+      updatedAt: 1
+    };
+
+    settlementWindow.handleMatchSnapshot(baseSnap);
+    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
+
+    // 玩家主动点去「攻略」配符文出装，锁定英雄时不强行切走
+    settlementWindow.setActiveTab('ai-recommend');
+    settlementWindow.handleMatchSnapshot({
+      ...baseSnap,
+      champSelect: { ...baseSnap.champSelect, myChampionLocked: true }
+    });
+    expect(settlementWindow.getState().activeTab).toBe('ai-recommend');
+  });
+
+  it('switches to in-game tab on GameStart / loading and keeps it open without auto-hiding when gameTime > 0', () => {
     const base = {
       summoner: null,
       champSelect: null,
@@ -464,7 +491,7 @@ describe('settlementWindow', () => {
       updatedAt: 1
     };
 
-    const champSnap = {
+    const champUnlockedSnap = {
       ...base,
       state: 'champ_select' as const,
       live: null,
@@ -474,12 +501,16 @@ describe('settlementWindow', () => {
         theirTeam: [],
         myRole: 'MIDDLE',
         myChampionId: 103,
-        myChampionLocked: true,
+        myChampionLocked: false,
         mySkinId: 0,
         mySelectedSkinId: -1,
         myCellId: 1,
         bannedChampions: []
       }
+    };
+    const champLockedSnap = {
+      ...champUnlockedSnap,
+      champSelect: { ...champUnlockedSnap.champSelect, myChampionLocked: true }
     };
     const loadingGameStartSnap = {
       ...base,
@@ -506,17 +537,18 @@ describe('settlementWindow', () => {
     expect(isLiveInGameSnapshot(loadingZeroFrameSnap)).toBe(false);
     expect(isLiveInGameSnapshot(liveRiftSnap)).toBe(true);
 
-    // 选人锁定 → 打开副窗口切至选皮推荐
-    settlementWindow.handleMatchSnapshot(champSnap);
+    // 选人未锁定 → 锁定英雄 → 顺畅切至选皮
+    settlementWindow.handleMatchSnapshot(champUnlockedSnap);
+    settlementWindow.handleMatchSnapshot(champLockedSnap);
     expect(mocks.created).toHaveLength(1);
     const win = mocks.created[0];
     expect(settlementWindow.getState().activeTab).toBe('skin-picker');
 
-    // 切入 GameStart 读条加载期 → 自动切至「战绩OB」常驻展示本局十人战力透视
+    // 切入 GameStart 读条加载期 → 自动切至独立「对局」(in-game) Tab
     settlementWindow.handleMatchSnapshot(loadingGameStartSnap);
     expect(win.close).not.toHaveBeenCalled();
-    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
-    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'ally-scout');
+    expect(settlementWindow.getState().activeTab).toBe('in-game');
+    expect(win.webContents.send).toHaveBeenCalledWith(SECONDARY_WINDOW_TAB_CHANNEL, 'in-game');
 
     // 刚进入 InProgress 但 2999 仍为 gameTime = 0 → 继续保持打开
     settlementWindow.handleMatchSnapshot(loadingZeroFrameSnap);
@@ -525,7 +557,7 @@ describe('settlementWindow', () => {
     // 检测到 2999 返回 gameTime > 0（正式进入召唤师峡谷）→ 保持打开不自动隐藏
     settlementWindow.handleMatchSnapshot(liveRiftSnap);
     expect(win.close).not.toHaveBeenCalled();
-    expect(settlementWindow.getState().activeTab).toBe('ally-scout');
+    expect(settlementWindow.getState().activeTab).toBe('in-game');
 
     // 玩家手动关闭后，同局后续轮询不会反复再把窗口顶出来
     settlementWindow.close();
