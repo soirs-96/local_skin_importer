@@ -1081,6 +1081,15 @@ export function registerIpcHandlers(): void {
     return lobbyService.say(payload.text);
   });
 
+  /** 删除大厅留言（仅超级管理员）。 */
+  ipcMain.handle('lobby:delete-message', async (_event, payload: { messageId?: unknown }) => {
+    if (typeof payload !== 'object' || payload === null) throw new Error('invalid payload');
+    if (typeof payload.messageId !== 'number' || !Number.isInteger(payload.messageId)) {
+      throw new Error('invalid messageId');
+    }
+    return await lobbyService.deleteMessage(payload.messageId);
+  });
+
   /** 拉一个人进房间。 */
   ipcMain.handle('lobby:invite', async (_event, payload: LobbyInvitePayload) => {
     if (typeof payload !== 'object' || payload === null) throw new Error('invalid payload');

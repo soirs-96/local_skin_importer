@@ -64,10 +64,20 @@
             还没有人说话 —— 说第一句吧。
           </div>
           <div v-for="m in messages" :key="m.id" class="chat-line">
-            <span class="chat-time">{{ m.createdAt.slice(11, 16) }}</span>
+            <span class="chat-time" :title="m.createdAt">{{ m.createdAt.slice(11, 16) }}</span>
             <span v-if="m.zone" class="chat-zone">{{ m.zone }}</span>
             <span class="chat-name">{{ m.nickname || m.gameId || '无名召唤师' }}</span>
             <span class="chat-text">{{ m.text }}</span>
+            <button
+              v-if="me?.superAdmin && m.id > 0"
+              type="button"
+              class="chat-delete-btn"
+              :disabled="deletingIds.has(m.id)"
+              title="超级管理员：删除这条留言"
+              @click="onDeleteMessage(m)"
+            >
+              删除
+            </button>
           </div>
         </div>
 
@@ -217,7 +227,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-import { ElNotification } from 'element-plus';
+import { ElMessageBox, ElNotification } from 'element-plus';
 import LobbyProfileCard from '../components/LobbyProfileCard.vue';
 import {
   isLobbyInvitable,
@@ -247,6 +257,7 @@ const QUICK_PRESETS = [
 const state = ref<LobbyState | null>(null);
 const draft = ref('');
 const sendingQuick = ref(false);
+const deletingIds = reactive(new Set<number>());
 const scope = ref<'all' | 'same'>('all');
 const chatBox = ref<HTMLElement | null>(null);
 
@@ -357,6 +368,34 @@ async function onQuickSend(preset: string): Promise<void> {
     await sendText(preset);
   } finally {
     sendingQuick.value = false;
+  }
+}
+
+async function onDeleteMessage(msg: LobbyMessage): Promise<void> {
+  if (!me.value?.superAdmin || !msg.id || deletingIds.has(msg.id)) return;
+  try {
+    await ElMessageBox.confirm(`确认删除「${msg.nickname || msg.gameId || '召唤师'}」的这条留言吗？`, '删除大厅留言', {
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    });
+  } catch {
+    return;
+  }
+  deletingIds.add(msg.id);
+  try {
+    const res = await window.api.deleteLobbyMessage(msg.id);
+    if (!res.ok) {
+      ElNotification({ type: 'warning', message: res.message || '删除留言失败', duration: 2500 });
+    }
+  } catch (e: unknown) {
+    ElNotification({
+      type: 'error',
+      message: (e as { message?: string })?.message || '删除留言失败',
+      duration: 2500
+    });
+  } finally {
+    deletingIds.delete(msg.id);
   }
 }
 
@@ -739,9 +778,36 @@ function initialOf(player: LobbyPlayer): string {
 }
 .chat-line {
   display: flex;
+  align-items: baseline;
   gap: 8px;
   font-size: 12px;
   line-height: 1.7;
+}
+.chat-delete-btn {
+  margin-left: auto;
+  padding: 0 6px;
+  height: 18px;
+  line-height: 16px;
+  font-size: 10px;
+  font-family: inherit;
+  color: #fca5a5;
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  border-radius: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.35;
+  transition: opacity 0.14s, background 0.14s;
+}
+.chat-line:hover .chat-delete-btn {
+  opacity: 1;
+}
+.chat-delete-btn:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.24);
+}
+.chat-delete-btn:disabled {
+  opacity: 0.35;
+  cursor: wait;
 }
 .chat-time {
   color: var(--hx-text-faint);

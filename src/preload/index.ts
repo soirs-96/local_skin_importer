@@ -436,6 +436,9 @@ const api = {
   /** 在大厅里说一句话。 */
   sendLobbyMessage: (text: string): Promise<{ ok: boolean; message?: string }> =>
     invoke('lobby:send', { text }),
+  /** 删除大厅单条留言（仅超级管理员）。 */
+  deleteLobbyMessage: (messageId: number): Promise<{ ok: boolean; message?: string }> =>
+    invoke('lobby:delete-message', { messageId }),
   /** 把一个人拉进房间;撞不到接口就降级成复制游戏ID。 */
   inviteLobbyPlayer: (nickname: string, gameId: string): Promise<LobbyInviteResult> =>
     invoke('lobby:invite', { nickname, gameId }),

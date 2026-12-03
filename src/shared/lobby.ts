@@ -158,6 +158,8 @@ export interface LobbyMe {
   rankLabel: string | null;
   collectionScore: number | null;
   vip: boolean;
+  /** 是否为超级管理员（可删除大厅留言） */
+  superAdmin?: boolean;
 }
 
 /** 大厅的一份完整快照。 */
@@ -246,9 +248,15 @@ export interface LobbyErrorFrame {
   reason: string;
 }
 
+export interface LobbyDeleteFrame {
+  type: 'delete';
+  id: number;
+}
+
 export type LobbyServerFrame =
   | LobbyWelcomeFrame
   | LobbyChatFrame
+  | LobbyDeleteFrame
   | LobbyPresenceFrame
   | LobbyPongFrame
   | LobbyErrorFrame;
@@ -288,8 +296,9 @@ export function lobbyStatusOf(phase: string): LobbyStatus {
   return lcuPhaseLabel(phase) ? 'busy' : 'unknown';
 }
 
-/** 状态灯旁边显示的中文 —— 复用对局页那份映射。 */
+/** 状态灯旁边显示的中文 —— 复用对局页那份映射，额外识别小程序端的 Mobile 在线态。 */
 export function lobbyStatusText(phase: string): string {
+  if (phase === 'Mobile') return '手机在线';
   return lcuPhaseLabel(phase) || '未知';
 }
 
@@ -344,6 +353,12 @@ export function lobbyLastSeenText(lastLobbyAt: string | null, now: Date = new Da
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} 小时前`;
   return `${Math.floor(hours / 24)} 天前`;
+}
+
+/** 移除被超级管理员删除的单条消息。 */
+export function removeMessage(existing: LobbyMessage[], id: number): LobbyMessage[] {
+  if (!id) return existing;
+  return existing.filter((m) => m.id !== id);
 }
 
 /**

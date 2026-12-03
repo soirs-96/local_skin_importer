@@ -87,7 +87,8 @@ function normalizeMe(raw: unknown): LobbyMe | null {
     rankScore: numOrNull(m.rankScore),
     rankLabel: str(m.rankLabel) || null,
     collectionScore: numOrNull(m.collectionScore),
-    vip: m.vip === true
+    vip: m.vip === true,
+    superAdmin: m.superAdmin === true
   };
 }
 
@@ -150,6 +151,26 @@ export async function fetchLobbyHistory(limit = LOBBY_HISTORY_LIMIT): Promise<Lo
   try {
     const raw = await getEnveloped<unknown[]>('/api/lobby/history', { limit });
     return Array.isArray(raw) ? raw.map(normalizeMessage) : [];
+  } catch (e) {
+    throw normalizeLobbyError(e);
+  }
+}
+
+/** 删除一条大厅留言（仅超级管理员）。 */
+export async function deleteLobbyMessage(messageId: number): Promise<void> {
+  const token = getStoredToken();
+  if (!token) throw new Error('未登录:请先登录后再操作');
+  try {
+    const { data } = await axios.delete<BackendEnvelope<unknown>>(
+      `${BACKEND_BASE_URL}/api/lobby/messages/${encodeURIComponent(String(messageId))}`,
+      {
+        timeout: LOBBY_TIMEOUT_MS,
+        headers: { Authorization: `Bearer ${token}` }
+      }
+    );
+    if (data.code !== 200) {
+      throw new Error(data.message || '删除留言失败');
+    }
   } catch (e) {
     throw normalizeLobbyError(e);
   }

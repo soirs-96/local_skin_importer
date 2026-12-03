@@ -13,7 +13,7 @@
 import { BrowserWindow } from 'electron';
 import { getStoredToken } from '../auth';
 import { matchPoller } from '../match/poller';
-import { fetchLobbyHistory, fetchLobbyPlayers, normalizeSnapshot } from './api';
+import { deleteLobbyMessage, fetchLobbyHistory, fetchLobbyPlayers, normalizeSnapshot } from './api';
 import { LobbyClient } from './client';
 import { invitePlayer } from './invite';
 import { readLobbyPrefs, writeLobbyPrefs } from './prefs';
@@ -22,6 +22,7 @@ import {
   LOBBY_HISTORY_LIMIT,
   appendMessages,
   mergeMessages,
+  removeMessage,
   type LobbyInviteResult,
   type LobbyMessage,
   type LobbyServerFrame,
@@ -167,6 +168,22 @@ export class LobbyService {
     return { ok: true };
   }
 
+  /** 删除大厅单条留言（仅超级管理员，服务端鉴权并广播删除帧）。 */
+  async deleteMessage(messageId: number): Promise<{ ok: boolean; message?: string }> {
+    if (!Number.isInteger(messageId) || messageId <= 0) {
+      return { ok: false, message: '无效的留言编号' };
+    }
+    try {
+      await deleteLobbyMessage(messageId);
+      this.state = { ...this.state, messages: removeMessage(this.state.messages, messageId) };
+      this.push();
+      return { ok: true };
+    } catch (e: unknown) {
+      const msg = (e as { message?: string })?.message ?? '删除留言失败';
+      return { ok: false, message: msg };
+    }
+  }
+
   /** 拉一个人进房间。 */
   async invite(nickname: string, gameId: string): Promise<LobbyInviteResult> {
     return await invitePlayer(nickname, gameId);
@@ -284,7 +301,8 @@ export class LobbyService {
             stats: frame.stats,
             me: frame.me
           }),
-          messages: mergeMessages(this.state.messages, frame.history ?? [])
+          // 服务端 welcome 带的是全量权威历史，直接以它为准，避免已删除的旧消息残留在本地
+          messages: mergeMessages([], frame.history ?? [])
         };
         break;
       }
@@ -300,6 +318,10 @@ export class LobbyService {
           createdAt: frame.createdAt
         };
         this.state = { ...this.state, messages: appendMessages(this.state.messages, message) };
+        break;
+      }
+      case 'delete': {
+        this.state = { ...this.state, messages: removeMessage(this.state.messages, frame.id) };
         break;
       }
       case 'presence': {
@@ -355,7 +377,8 @@ export class LobbyService {
     const pollHistory = async (): Promise<void> => {
       try {
         const messages = await fetchLobbyHistory(LOBBY_HISTORY_LIMIT);
-        this.state = { ...this.state, messages: mergeMessages(this.state.messages, messages) };
+        // 轮询拿到的是服务端权威历史，直接覆盖本地缓存，确保删掉的留言同步消失
+        this.state = { ...this.state, messages: mergeMessages([], messages) };
         this.push();
       } catch {
         // 历史拉不到不影响列表 —— 下一轮再试
