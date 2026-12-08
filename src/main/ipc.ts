@@ -11,7 +11,7 @@ import {
   PUID_MISMATCH_STATUS
 } from './backend';
 import { fetchRegionUsers } from './regionUsers';
-import { fetchCatalog, fetchMyOwned } from './catalog';
+import { fetchCatalog, fetchMyOwned, fetchPoolSkins, fetchSkinPools } from './catalog';
 import { buildSettlementView } from './match/settlement';
 import { fetchMyRatings, fetchSkinRatingStats, submitSkinRating } from './rating';
 import { resolveOwnedSkinIds } from './owned';
@@ -550,6 +550,30 @@ export function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle('catalog:fetch-pools', async (_event, force?: boolean) => {
+    try {
+      return await fetchSkinPools(force === true);
+    } catch (e) {
+      throw normalizeSyncError(e);
+    }
+  });
+
+  ipcMain.handle(
+    'catalog:fetch-pool-skins',
+    async (_event, payload: { poolCode: string; force?: boolean } | string) => {
+      try {
+        const poolCode = typeof payload === 'string' ? payload : payload?.poolCode;
+        const force = typeof payload === 'object' && payload !== null && payload.force === true;
+        if (typeof poolCode !== 'string' || !poolCode.trim()) {
+          throw new Error('invalid poolCode');
+        }
+        return await fetchPoolSkins(poolCode, force);
+      } catch (e) {
+        throw normalizeSyncError(e);
+      }
+    }
+  );
+
   // 开发者面板的快捷操作。渲染进程没有 Node 能力,这两件事得走主进程。
   ipcMain.handle('dev:open-devtools', async () => {
     BrowserWindow.getFocusedWindow()?.webContents.openDevTools();
@@ -795,6 +819,7 @@ export function registerIpcHandlers(): void {
     const VALID_TABS: SecondaryWindowTab[] = [
       'lobby-prep',
       'ally-scout',
+      'hero-guide',
       'ai-recommend',
       'skin-picker',
       'in-game',
@@ -827,6 +852,7 @@ export function registerIpcHandlers(): void {
     const VALID_TABS: SecondaryWindowTab[] = [
       'lobby-prep',
       'ally-scout',
+      'hero-guide',
       'ai-recommend',
       'skin-picker',
       'in-game',

@@ -271,4 +271,54 @@ describe('loadingScoutLogic', () => {
     expect(carryRow.championIconUrl).toBe('lcuicon://champion/266.png');
     expect(carryRow.proficiency).toBe('近10局 1场');
   });
+
+  it('marks premade groups per side matching main app detectPremadeGroups', () => {
+    const sharedPeers = (a: string, b: string) =>
+      [
+        { puuid: a, teamId: 100, displayName: a, championId: 103, championName: '阿狸' },
+        { puuid: b, teamId: 100, displayName: b, championId: 266, championName: '亚托克斯' }
+      ] as unknown as PlayerGame['peers'];
+
+    const opponents: Opponent[] = [
+      makeOpponent({ puuid: 'a1', side: 'ally', summonerName: 'A1' }),
+      makeOpponent({ puuid: 'a2', side: 'ally', summonerName: 'A2' }),
+      makeOpponent({ puuid: 'a3', side: 'ally', summonerName: 'A3' }),
+      makeOpponent({ puuid: 'a4', side: 'ally', summonerName: 'A4' }),
+      makeOpponent({ puuid: 'a5', side: 'ally', summonerName: 'A5' }),
+      makeOpponent({ puuid: 'e1', side: 'enemy', summonerName: 'E1' }),
+      makeOpponent({ puuid: 'e2', side: 'enemy', summonerName: 'E2' }),
+      makeOpponent({ puuid: 'e3', side: 'enemy', summonerName: 'E3' })
+    ];
+
+    const games: Record<string, PlayerGame[]> = {
+      a1: [
+        makeGame({ gameId: 'g1', peers: sharedPeers('a1', 'a2') }),
+        makeGame({ gameId: 'g2', peers: sharedPeers('a1', 'a2') })
+      ],
+      a2: [
+        makeGame({ gameId: 'g1', peers: sharedPeers('a1', 'a2') }),
+        makeGame({ gameId: 'g2', peers: sharedPeers('a1', 'a2') })
+      ],
+      a3: [
+        makeGame({ gameId: 'g3', peers: sharedPeers('a3', 'a4') }),
+        makeGame({ gameId: 'g4', peers: sharedPeers('a3', 'a4') })
+      ],
+      a4: [
+        makeGame({ gameId: 'g3', peers: sharedPeers('a3', 'a4') }),
+        makeGame({ gameId: 'g4', peers: sharedPeers('a3', 'a4') })
+      ],
+      e1: [
+        makeGame({ gameId: 'g5', peers: sharedPeers('e1', 'e2') }),
+        makeGame({ gameId: 'g6', peers: sharedPeers('e1', 'e2') })
+      ],
+      e2: [
+        makeGame({ gameId: 'g5', peers: sharedPeers('e1', 'e2') }),
+        makeGame({ gameId: 'g6', peers: sharedPeers('e1', 'e2') })
+      ]
+    };
+
+    const board = buildLoadingScoutBoard(opponents, {}, games, {}, []);
+    expect(board.allies.map((r) => r.premadeGroup)).toEqual([1, 1, 2, 2, 0]);
+    expect(board.enemies.map((r) => r.premadeGroup)).toEqual([1, 1, 0]);
+  });
 });

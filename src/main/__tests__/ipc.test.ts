@@ -49,6 +49,8 @@ const mocks = vi.hoisted(() => {
     syncOwnedSkins: vi.fn(),
     fetchCatalog: vi.fn(),
     fetchMyOwned: vi.fn(),
+    fetchSkinPools: vi.fn(),
+    fetchPoolSkins: vi.fn(),
     readSyncState: vi.fn(),
     writeSyncState: vi.fn(),
     matchPollerStart: vi.fn(),
@@ -172,6 +174,8 @@ vi.mock('../backend', async (importOriginal) => {
 vi.mock('../catalog', () => ({
   fetchCatalog: mocks.fetchCatalog,
   fetchMyOwned: mocks.fetchMyOwned,
+  fetchSkinPools: mocks.fetchSkinPools,
+  fetchPoolSkins: mocks.fetchPoolSkins,
   fetchCatalogSkinBySkinId: mocks.fetchCatalogSkinBySkinId
 }));
 
@@ -323,6 +327,8 @@ type ExposedApi = {
   sync: (payload: { puuid: string; summonerName: string; ownedSkinIds: number[] }) => unknown;
   fetchCatalog: () => unknown;
   fetchMyOwned: () => unknown;
+  fetchSkinPools: () => unknown;
+  fetchPoolSkins: (poolCode: string) => unknown;
   openDevTools: () => unknown;
   copyText: (text: string) => unknown;
   attachConsole: (afterSeq?: number) => unknown;
@@ -428,6 +434,8 @@ describe('IPC wiring', () => {
     mocks.syncOwnedSkins.mockReset();
     mocks.fetchCatalog.mockReset();
     mocks.fetchMyOwned.mockReset();
+    mocks.fetchSkinPools.mockReset();
+    mocks.fetchPoolSkins.mockReset();
     mocks.readSyncState.mockReset();
     mocks.writeSyncState.mockReset();
     mocks.matchPollerStart.mockReset();
@@ -494,6 +502,8 @@ describe('IPC wiring', () => {
     api.sync({ puuid: 'p', summonerName: 'Alice', ownedSkinIds: [1, 2] });
     api.fetchCatalog();
     api.fetchMyOwned();
+    api.fetchSkinPools();
+    api.fetchPoolSkins('SANYHE');
     api.openDevTools();
     api.copyText('诊断信息');
     api.attachConsole(5);
@@ -535,6 +545,8 @@ describe('IPC wiring', () => {
       ['backend:sync', { puuid: 'p', summonerName: 'Alice', ownedSkinIds: [1, 2] }],
       ['catalog:fetch-all'],
       ['catalog:fetch-owned'],
+      ['catalog:fetch-pools'],
+      ['catalog:fetch-pool-skins', 'SANYHE'],
       ['dev:open-devtools'],
       ['dev:copy-text', '诊断信息'],
       ['dev:console-attach', 5],
@@ -569,7 +581,7 @@ describe('IPC wiring', () => {
     ]);
   });
 
-  it('registers all 62 ipc channels on call to registerIpcHandlers', () => {
+  it('registers all 64 ipc channels on call to registerIpcHandlers', () => {
     expect(mocks.ipcMainHandle.mock.calls.map(([channel]) => channel)).toEqual([
       'lcu:check-status',
       'lcu:fetch-skins',
@@ -581,6 +593,8 @@ describe('IPC wiring', () => {
       'backend:binding-info',
       'catalog:fetch-all',
       'catalog:fetch-owned',
+      'catalog:fetch-pools',
+      'catalog:fetch-pool-skins',
       'dev:open-devtools',
       'dev:copy-text',
       'dev:console-attach',

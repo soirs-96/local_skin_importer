@@ -5,7 +5,9 @@ import {
   fetchCatalog,
   fetchCatalogSkinBySkinId,
   fetchCatalogSkinIds,
-  fetchMyOwned
+  fetchMyOwned,
+  fetchPoolSkins,
+  fetchSkinPools
 } from '../catalog';
 
 vi.mock('axios');
@@ -284,5 +286,55 @@ describe('catalog.fetchCatalogSkinBySkinId', () => {
     });
 
     await expect(fetchCatalogSkinBySkinId(161013)).resolves.toBeNull();
+  });
+});
+
+describe('catalog.fetchSkinPools & fetchPoolSkins', () => {
+  beforeEach(() => {
+    vi.mocked(axios.get).mockReset();
+  });
+
+  it('fetchSkinPools 匿名拉取并过滤数量为 0 的奖池', async () => {
+    vi.mocked(axios.get).mockResolvedValue(
+      ok([
+        { code: 'SANYHE', name: '三合一奖池', count: 120 },
+        { code: 'EMPTY_POOL', name: '空奖池', count: 0 },
+        { code: 'CHEST', name: '海克斯宝箱', count: 80 }
+      ])
+    );
+
+    const pools = await fetchSkinPools(true);
+
+    expect(pools).toEqual([
+      { code: 'SANYHE', name: '三合一奖池', count: 120 },
+      { code: 'CHEST', name: '海克斯宝箱', count: 80 }
+    ]);
+    expect(vi.mocked(axios.get).mock.calls[0][0]).toContain('/api/skins/pools');
+    const options = vi.mocked(axios.get).mock.calls[0][1] as
+      | { headers?: Record<string, string> }
+      | undefined;
+    expect(options?.headers?.Authorization).toBeUndefined();
+  });
+
+  it('fetchPoolSkins 按 pool 编码匿名拉取该奖池皮肤列表', async () => {
+    vi.mocked(axios.get).mockResolvedValue(
+      ok({
+        current: 1,
+        size: 20000,
+        total: 2,
+        pages: 1,
+        records: [rawSkin(10, 103007), rawSkin(11, 103008)]
+      })
+    );
+
+    const skins = await fetchPoolSkins('SANYHE', true);
+
+    expect(skins).toHaveLength(2);
+    expect(skins[0].skinId).toBe(103007);
+    expect(vi.mocked(axios.get).mock.calls[0][0]).toContain('pool=SANYHE');
+    const options = vi.mocked(axios.get).mock.calls[0][1] as
+      | { headers?: Record<string, string> }
+      | undefined;
+    expect(options?.headers?.Authorization).toBeUndefined();
   });
 });

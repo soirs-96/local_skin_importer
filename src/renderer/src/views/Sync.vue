@@ -259,51 +259,61 @@
         </div>
       </div>
 
-      <!-- 本命英雄熟练度 Top 5 进度条 -->
+      <!-- 官方奖池查看（与小程序一致） -->
+      <PrizePoolPanel
+        :owned-ids="effectiveOwnedIds"
+        :rated-ids="ratedIds"
+        :logged-in="loggedIn"
+        @select="openDetail"
+        @rate="openRate"
+      />
+
+      <!-- 本命英雄熟练度（精简横向条） -->
       <div class="hx-panel mastery-panel">
-        <div class="panel-head">
+        <div class="panel-head mastery-head">
           <div class="head-left">
             <span class="hx-diamond hx-diamond--blue" />
-            <span class="hx-label">本命英雄熟练度 TOP 5</span>
+            <span class="hx-label">本命英雄 TOP 5</span>
           </div>
-          <span v-if="topChampions.length > 0" class="mastery-meta">
-            收藏册按熟练度优先排序
-          </span>
+          <span v-if="topChampions.length > 0" class="mastery-meta">按熟练度排序</span>
         </div>
 
         <div v-if="topFiveChampions.length === 0" class="mastery-empty">
-          连接游戏客户端并执行同步后，将在此展示你的本命英雄熟练度进度。
+          连接客户端并同步后展示本命英雄熟练度
         </div>
 
-        <div v-else class="mastery-list">
+        <div v-else class="mastery-grid">
           <div
             v-for="(champ, idx) in topFiveChampions"
             :key="champ.championId"
-            class="mastery-row"
+            class="mastery-chip"
+            :title="`${champ.championName} · ${champ.championPoints.toLocaleString()} 点`"
           >
-            <span class="mastery-rank">0{{ idx + 1 }}</span>
-            <div class="mastery-avatar">
-              <img
-                v-if="!brokenChampIcons.has(champ.championId)"
-                :src="lcuIconUrl('champion', champ.championId)"
-                :alt="champ.championName"
-                @error="markChampIconBroken(champ.championId)"
-              />
-              <span v-else class="mastery-avatar-fallback">
-                {{ champ.championName.slice(0, 1) || '?' }}
-              </span>
-            </div>
-            <div class="mastery-main">
-              <div class="mastery-top">
-                <span class="mastery-name">{{ champ.championName }}</span>
-                <span class="mastery-pts">{{ formatPoints(champ.championPoints) }}</span>
-              </div>
-              <div class="mastery-track">
-                <div
-                  class="mastery-fill"
-                  :style="{ width: `${masteryPercent(champ.championPoints)}%` }"
+            <div class="mastery-chip-top">
+              <div class="mastery-avatar">
+                <img
+                  v-if="!brokenChampIcons.has(champ.championId)"
+                  :src="lcuIconUrl('champion', champ.championId)"
+                  :alt="champ.championName"
+                  @error="markChampIconBroken(champ.championId)"
                 />
+                <span v-else class="mastery-avatar-fallback">
+                  {{ champ.championName.slice(0, 1) || '?' }}
+                </span>
               </div>
+              <div class="mastery-chip-info">
+                <span class="mastery-name">{{ champ.championName }}</span>
+                <span class="mastery-pts">
+                  <span class="mastery-rank">#{{ idx + 1 }}</span>
+                  {{ formatPoints(champ.championPoints) }}
+                </span>
+              </div>
+            </div>
+            <div class="mastery-track">
+              <div
+                class="mastery-fill"
+                :style="{ width: `${masteryPercent(champ.championPoints)}%` }"
+              />
             </div>
           </div>
         </div>
@@ -312,7 +322,7 @@
 
     <!-- 复用的图鉴总览 / 皮肤详情 / 四维锐评弹窗 -->
     <SkinOverviewDialog ref="overviewRef" />
-    <SkinDetailDialog v-model="detailOpen" :skin="detailSkin" :owned="true" />
+    <SkinDetailDialog v-model="detailOpen" :skin="detailSkin" :owned="detailOwned" />
     <SkinRateDialog
       v-model="rateOpen"
       :skin="rateSkin"
@@ -328,6 +338,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus';
 import { storeToRefs } from 'pinia';
 import StatusDot from '../components/StatusDot.vue';
+import PrizePoolPanel from '../components/PrizePoolPanel.vue';
 import SkinOverviewDialog from '../components/SkinOverviewDialog.vue';
 import SkinDetailDialog from '../components/SkinDetailDialog.vue';
 import SkinRateDialog from '../components/SkinRateDialog.vue';
@@ -425,6 +436,7 @@ const matchProfile = shallowRef<MatchProfile>({ ranked: [], positions: [] });
 const overviewRef = ref<InstanceType<typeof SkinOverviewDialog> | null>(null);
 const detailOpen = ref(false);
 const detailSkin = shallowRef<CatalogSkin | null>(null);
+const detailOwned = ref(true);
 const rateOpen = ref(false);
 const rateSkin = shallowRef<CatalogSkin | null>(null);
 
@@ -443,8 +455,9 @@ function openOverview(): void {
   overviewRef.value?.open();
 }
 
-function openDetail(skin: CatalogSkin): void {
+function openDetail(skin: CatalogSkin, owned = true): void {
   detailSkin.value = skin;
+  detailOwned.value = owned;
   detailOpen.value = true;
 }
 
@@ -1720,7 +1733,15 @@ onMounted(async () => {
   cursor: not-allowed;
 }
 
-/* ---- 右栏：本命英雄 Top 5 进度条 ---- */
+/* ---- 右栏：本命英雄 Top 5（精简横向条） ---- */
+.mastery-panel {
+  padding: 12px 14px;
+}
+
+.mastery-head {
+  margin-bottom: 10px;
+}
+
 .mastery-meta {
   font-size: 11px;
   color: var(--hx-text-faint);
@@ -1729,37 +1750,39 @@ onMounted(async () => {
 }
 
 .mastery-empty {
-  padding: 16px 12px;
+  padding: 10px 12px;
   font-size: 12px;
   color: var(--hx-text-faint);
   background: var(--hx-inset);
   border: 1px dashed var(--hx-line-soft);
 }
 
-.mastery-list {
+.mastery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 8px;
+}
+
+.mastery-chip {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
+  padding: 7px 8px;
+  border: 1px solid var(--hx-line-soft);
+  background: var(--hx-panel-2);
+  min-width: 0;
 }
 
-.mastery-row {
+.mastery-chip-top {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-
-.mastery-rank {
-  width: 20px;
-  font-family: monospace;
-  font-size: 11px;
-  color: var(--hx-gold);
-  opacity: 0.8;
-  flex-shrink: 0;
+  gap: 7px;
+  min-width: 0;
 }
 
 .mastery-avatar {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 1px solid var(--hx-line-strong);
   background: var(--hx-panel-3);
@@ -1777,27 +1800,20 @@ onMounted(async () => {
 }
 
 .mastery-avatar-fallback {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--hx-gold);
 }
 
-.mastery-main {
+.mastery-chip-info {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-}
-
-.mastery-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 1px;
 }
 
 .mastery-name {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--hx-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1805,16 +1821,23 @@ onMounted(async () => {
 }
 
 .mastery-pts {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
   font-family: monospace;
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--hx-gold);
-  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.mastery-rank {
+  color: var(--hx-text-faint);
+  font-size: 10px;
 }
 
 .mastery-track {
-  height: 5px;
+  height: 3px;
   background: var(--hx-inset);
-  border: 1px solid var(--hx-line-soft);
   overflow: hidden;
 }
 

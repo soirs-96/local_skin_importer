@@ -8,6 +8,7 @@ import type {
 import { champSelectRoleLabel } from '../../../shared/gameLabels';
 import { lcuIconUrl } from '../../../shared/icons';
 import type { RosterScore } from '../../../shared/scoring';
+import { detectPremadeGroups } from '../../../shared/teamBoard';
 import { describeRosterScore, type RosterScoreState } from './useRosterScores';
 
 export interface StreakBadge {
@@ -37,6 +38,8 @@ export interface ScoutPlayerRow {
   scoreMeta: string;
   scoreTitle: string;
   isCarry: boolean;
+  /** 开黑小队编号（0 = 单排，1 = 第一组开黑金色，2+ = 第二组开黑蓝色；与主应用 OpponentsCard 保持一致） */
+  premadeGroup: number;
   streak: StreakBadge | null;
   proficiency: string;
 }
@@ -136,6 +139,11 @@ function decorateSide(
   loading: Record<string, boolean>,
   mastery: ChampionMastery[]
 ): { rows: ScoutPlayerRow[]; avg: number | null } {
+  const premadeGroups = detectPremadeGroups(
+    list.map((op) => op.puuid),
+    games
+  );
+
   const rows: ScoutPlayerRow[] = list.map((op) => {
     const scoreDisp = describeRosterScore(op.puuid, scores, loading);
     const rawScore = op.puuid ? scores[op.puuid] : undefined;
@@ -158,6 +166,7 @@ function decorateSide(
       scoreMeta: scoreDisp.meta,
       scoreTitle: scoreDisp.title,
       isCarry: false,
+      premadeGroup: op.puuid ? premadeGroups[op.puuid] ?? 0 : 0,
       streak: computeStreak(playerGames),
       proficiency: computeChampionProficiency({
         championId: op.championId,

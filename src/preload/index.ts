@@ -290,6 +290,12 @@ export interface CatalogSkin {
   iconUrl: string | null;
 }
 
+export interface SkinPool {
+  code: string;
+  name: string;
+  count: number;
+}
+
 export interface CatalogResult {
   total: number;
   records: CatalogSkin[];
@@ -336,6 +342,12 @@ const api = {
   getBindingInfo: (): Promise<BindingInfo> => invoke('backend:binding-info'),
   fetchCatalog: (): Promise<CatalogResult> => invoke('catalog:fetch-all'),
   fetchMyOwned: (): Promise<OwnedSnapshot> => invoke('catalog:fetch-owned'),
+  fetchSkinPools: (force?: boolean): Promise<SkinPool[]> =>
+    force === true ? invoke('catalog:fetch-pools', true) : invoke('catalog:fetch-pools'),
+  fetchPoolSkins: (poolCode: string, force?: boolean): Promise<CatalogSkin[]> =>
+    force === true
+      ? invoke('catalog:fetch-pool-skins', { poolCode, force: true })
+      : invoke('catalog:fetch-pool-skins', poolCode),
   /** 打开 Chromium 开发者工具(开发者面板用) */
   openDevTools: (): Promise<{ ok: true }> => invoke('dev:open-devtools'),
   /** 把一段文本写进系统剪贴板(复制诊断信息 / 游戏ID 用) */

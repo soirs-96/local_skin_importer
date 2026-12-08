@@ -17,6 +17,8 @@
           <span class="skin-name">{{ skinName }}</span>
           <span v-if="rarity" class="skin-rarity">{{ rarity }}</span>
           <span v-if="chromaNote" class="skin-chroma">{{ chromaNote }}</span>
+          <span v-if="hasMyReview" class="skin-rated-tag is-reviewed">已评·已有评价</span>
+          <span v-else-if="view.myRating" class="skin-rated-tag is-starred">已打星</span>
         </div>
 
         <div v-if="battleLine" class="battle-line">
@@ -61,7 +63,20 @@
     <div v-if="canRate" class="rate-section">
       <div class="section-head">
         <span class="hx-label">给它打分</span>
-        <span v-if="view.myRating" class="rated-hint">你已打过，再提交会覆盖</span>
+        <div class="section-head-right">
+          <template v-if="restoredFromDraft">
+            <span class="draft-badge">已缓存草稿</span>
+            <button type="button" class="draft-discard-btn" @click="discardDraft">
+              放弃草稿
+            </button>
+          </template>
+          <span v-else-if="hasMyReview" class="rated-hint is-reviewed">
+            已评分且已有评价，再提交会覆盖
+          </span>
+          <span v-else-if="view.myRating" class="rated-hint">
+            已打星（待补锐评），再提交会覆盖
+          </span>
+        </div>
       </div>
 
       <div class="rate-grid">
@@ -129,8 +144,14 @@ import {
   type RatingDimensionKey,
   type TierKey
 } from '../../../../shared/ratingTier';
-import type { SettlementView } from '../../../../shared/settlement';
+import type { MyRating, SettlementView, SkinRatingStats } from '../../../../shared/settlement';
 import { positionLabel } from '../../../../shared/gameLabels';
+import {
+  clearRatingDraft,
+  getRatingDraft,
+  isDraftDifferentFromRating,
+  saveRatingDraft
+} from '../../utils/settlementCache';
 
 const props = defineProps<{
   view: SettlementView | null;
@@ -138,7 +159,16 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void;
-  (e: 'submitted', payload: { curatedBonus: boolean }): void;
+  (
+    e: 'submitted',
+    payload: {
+      skinId: number;
+      myRating: MyRating;
+      stats: SkinRatingStats | null;
+      curatedBonus: boolean;
+    }
+  ): void;
+  (e: 'draft-change'): void;
 }>();
 
 const CURATED_MIN_CONTENT_LENGTH = 20;
@@ -159,9 +189,16 @@ const contentWarn = ref('');
 const submitSuccess = ref<{ curatedBonus: boolean; message: string } | null>(null);
 /** 评价文字 */
 const content = ref('');
+/** 当前表单是否恢复自本地未提交草稿（切 Tab / 接受对局不再丢失） */
+const restoredFromDraft = ref(false);
+let initializingForm = false;
 /** 图片降级链:图标 → 原画 → 占位符(抄小程序 skin-drawer) */
 const imageBroken = ref(false);
 const imageStage = ref<'icon' | 'splash'>('icon');
+
+const hasMyReview = computed<boolean>(
+  () => Boolean(props.view?.myRating && (props.view.myRating.content ?? '').trim().length > 0)
+);
 
 const trimmedLength = computed<number>(() => content.value.trim().length);
 const curatedReady = computed<boolean>(() => trimmedLength.value >= CURATED_MIN_CONTENT_LENGTH);
@@ -180,28 +217,88 @@ const curatedProgressHint = computed<string>(() => {
  *
  * ⚠️ **只在「换一局 / 换皮肤」时复位** —— 同一局的结算数据补齐(胜负/位置)
  * 会刷新 view,跟着复位会把玩家正在写的评价文字吃掉。
+ * 优先恢复该皮肤的本地未提交草稿，避免接受对局/切换标签页时丢失已写内容。
  */
 function resetForm(): void {
+  initializingForm = true;
   imageBroken.value = false;
   imageStage.value = 'icon';
   submitError.value = '';
   contentWarn.value = '';
   submitSuccess.value = null;
   const view = props.view;
-  ratings.value = {
-    handFeel: view?.myRating?.handFeel ?? 0,
-    artwork: view?.myRating?.artwork ?? 0,
-    model: view?.myRating?.model ?? 0,
-    mockery: view?.myRating?.mockery ?? 0
-  };
-  content.value = view?.myRating?.content ?? '';
+  const draft = getRatingDraft(view?.skin?.id);
+  if (draft && isDraftDifferentFromRating(draft, view?.myRating)) {
+    ratings.value = {
+      handFeel: draft.handFeel,
+      artwork: draft.artwork,
+      model: draft.model,
+      mockery: draft.mockery
+    };
+    content.value = draft.content;
+    restoredFromDraft.value = true;
+  } else {
+    ratings.value = {
+      handFeel: view?.myRating?.handFeel ?? 0,
+      artwork: view?.myRating?.artwork ?? 0,
+      model: view?.myRating?.model ?? 0,
+      mockery: view?.myRating?.mockery ?? 0
+    };
+    content.value = view?.myRating?.content ?? '';
+    restoredFromDraft.value = false;
+  }
+  initializingForm = false;
 }
 
-// 换了一条皮肤或换了一局 → 复位
+function persistDraft(): void {
+  const skinId = props.view?.skin?.id;
+  if (!skinId) return;
+  const currentDraft = {
+    skinId,
+    handFeel: ratings.value.handFeel,
+    artwork: ratings.value.artwork,
+    model: ratings.value.model,
+    mockery: ratings.value.mockery,
+    content: content.value
+  };
+  if (isDraftDifferentFromRating(currentDraft, props.view?.myRating)) {
+    saveRatingDraft(currentDraft);
+    restoredFromDraft.value = true;
+  } else {
+    clearRatingDraft(skinId);
+    restoredFromDraft.value = false;
+  }
+  emit('draft-change');
+}
+
+function discardDraft(): void {
+  const skinId = props.view?.skin?.id;
+  clearRatingDraft(skinId);
+  resetForm();
+  emit('draft-change');
+}
+
+// 换了一条皮肤或换了一局 → 复位（自动恢复草稿）
 watch(
   () => `${props.view?.key ?? ''}:${props.view?.skin?.id ?? 0}`,
   resetForm,
   { immediate: true }
+);
+
+// 实时缓存未提交的星级与评价草稿，防止接局切页清空输入
+watch(
+  [
+    () => ratings.value.handFeel,
+    () => ratings.value.artwork,
+    () => ratings.value.model,
+    () => ratings.value.mockery,
+    content
+  ],
+  () => {
+    if (initializingForm) return;
+    persistDraft();
+  },
+  { flush: 'sync' }
 );
 
 /**
@@ -371,13 +468,27 @@ async function onSubmit(): Promise<void> {
     }
     const savedLen = (result.savedContent ?? '').trim().length;
     const curatedBonus = savedLen >= CURATED_MIN_CONTENT_LENGTH;
+    clearRatingDraft(view.skin.id);
+    restoredFromDraft.value = false;
+    emit('draft-change');
     submitSuccess.value = {
       curatedBonus,
       message: curatedBonus
         ? '锐评已同步至小程序精选区 · 鉴赏经验 +50 EXP'
         : '四维评分已提交至小程序'
     };
-    emit('submitted', { curatedBonus });
+    emit('submitted', {
+      skinId: view.skin.id,
+      myRating: {
+        handFeel: ratings.value.handFeel,
+        artwork: ratings.value.artwork,
+        model: ratings.value.model,
+        mockery: ratings.value.mockery,
+        content: result.savedContent ?? (typed === '' ? null : typed)
+      },
+      stats: result.stats,
+      curatedBonus
+    });
   } catch (e: unknown) {
     submitError.value = e instanceof Error ? e.message : '提交失败';
   } finally {
@@ -465,6 +576,25 @@ async function onSubmit(): Promise<void> {
   border: 1px solid var(--hx-tint-blue-mid);
   background: var(--hx-tint-blue-faint);
   line-height: 1.3;
+}
+
+.skin-rated-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.skin-rated-tag.is-reviewed {
+  color: #5ce6a0;
+  border: 1px solid rgba(92, 230, 160, 0.55);
+  background: rgba(92, 230, 160, 0.12);
+}
+
+.skin-rated-tag.is-starred {
+  color: var(--hx-gold-bright);
+  border: 1px solid var(--hx-line-strong);
+  background: var(--hx-tint-gold-faint);
 }
 
 .battle-line {
@@ -596,9 +726,41 @@ async function onSubmit(): Promise<void> {
   gap: 8px;
 }
 
+.section-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .rated-hint {
   font-size: 11px;
   color: var(--hx-text-faint);
+}
+
+.rated-hint.is-reviewed {
+  color: #5ce6a0;
+}
+
+.draft-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  color: var(--hx-blue-bright);
+  border: 1px solid var(--hx-tint-blue-mid);
+  background: var(--hx-tint-blue-faint);
+}
+
+.draft-discard-btn {
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--hx-text-faint);
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.draft-discard-btn:hover {
+  color: var(--hx-gold);
 }
 
 /* 2×2 四维打分网格，把原本 4 行纵向高度直接压半 */

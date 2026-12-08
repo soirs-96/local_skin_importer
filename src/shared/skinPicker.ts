@@ -25,6 +25,7 @@ export const OPEN_SKIN_REVIEW_CHANNEL = 'sync:open-skin-review';
 export type SecondaryWindowTab =
   | 'lobby-prep'
   | 'ally-scout'
+  | 'hero-guide'
   | 'ai-recommend'
   | 'skin-picker'
   | 'in-game'

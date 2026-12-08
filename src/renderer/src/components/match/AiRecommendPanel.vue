@@ -1,16 +1,8 @@
 <template>
   <div class="ai-panel">
-    <!-- 子视图切换条：AI 选人（BP 阵容分析）| 英雄攻略（OP.GG 真实当前版本数据） -->
-    <div class="subview-bar">
+    <!-- 子视图切换条：仅在独立嵌入模式展示；当顶部已有独立「攻略 / AI选人」Tab 时隐藏 -->
+    <div v-if="!hideSubviewBar" class="subview-bar">
       <div class="subview-tabs">
-        <button
-          type="button"
-          class="subview-btn"
-          :class="{ 'is-active': subView === 'ai' }"
-          @click="subView = 'ai'"
-        >
-          <span>AI 选人</span>
-        </button>
         <button
           type="button"
           class="subview-btn"
@@ -20,6 +12,14 @@
           <span>英雄攻略</span>
           <span class="subview-tag">真实数据</span>
         </button>
+        <button
+          type="button"
+          class="subview-btn"
+          :class="{ 'is-active': subView === 'ai' }"
+          @click="subView = 'ai'"
+        >
+          <span>AI 选人</span>
+        </button>
       </div>
       <span v-if="liveChampBadge" class="live-champ-hint" @click="openLiveHeroGuide">
         当前：{{ liveChampBadge }}
@@ -28,7 +28,7 @@
 
     <!-- 子视图 B：OP.GG 风格英雄攻略（真实版本符文 / 加点 / 出装 / 克制 + 一键写入客户端） -->
     <ChampionGuidePanel
-      v-if="subView === 'guide'"
+      v-if="!hideSubviewBar && subView === 'guide'"
       :champion-id="guideChampionId"
       :preferred-role="champSelect?.myRole"
       :in-champ-select="Boolean(champSelect)"
@@ -313,6 +313,12 @@ const props = defineProps<{
   guideFocusChampionId?: number;
   /** 递增序号，确保同一英雄二次点击跳转也能强制切回「英雄攻略」 */
   guideFocusSeq?: number;
+  /** 顶部已拆分为独立「攻略」「AI选人」Tab 时隐藏内部子视图切换条 */
+  hideSubviewBar?: boolean;
+}>();
+
+const emit = defineEmits<{
+  (e: 'go-guide', championId: number): void;
 }>();
 
 const VIP_SOURCE_LABELS: Record<string, string> = {
@@ -354,6 +360,10 @@ const liveChampBadge = computed<string>(() => {
 
 function openHeroGuide(championId: number): void {
   if (championId <= 0) return;
+  if (props.hideSubviewBar) {
+    emit('go-guide', championId);
+    return;
+  }
   guideChampionId.value = championId;
   subView.value = 'guide';
 }

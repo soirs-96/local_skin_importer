@@ -411,7 +411,10 @@ class SettlementWindowManager {
     if (this.poppedSkinPickerChampId === key) return;
     this.poppedSkinPickerChampId = key;
     this.poppedAllyScoutForChampSelect = true;
-    if (this.userPickedTabInPhase && this.activeTab === 'ai-recommend') {
+    if (
+      this.userPickedTabInPhase &&
+      (this.activeTab === 'hero-guide' || this.activeTab === 'ai-recommend')
+    ) {
       return;
     }
     this.open({ focus: false, tab: 'skin-picker', expand: true });
@@ -538,6 +541,7 @@ class SettlementWindowManager {
       prev === 'champ_select' &&
       (state === 'lobby' || state === 'idle') &&
       (this.activeTab === 'skin-picker' ||
+        this.activeTab === 'hero-guide' ||
         this.activeTab === 'ai-recommend' ||
         this.activeTab === 'ally-scout')
     ) {

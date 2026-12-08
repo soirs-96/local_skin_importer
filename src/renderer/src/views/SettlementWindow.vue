@@ -44,11 +44,21 @@
           <button
             type="button"
             class="tab-btn"
-            :class="{ 'is-active': activeTab === 'ai-recommend' }"
-            title="英雄攻略与 AI 选人：一键配符文、技能与出装"
-            @click="selectTab('ai-recommend')"
+            :class="{ 'is-active': activeTab === 'hero-guide' }"
+            title="英雄攻略（真实数据）：版本分路强度榜、一键配符文、技能与出装"
+            @click="selectTab('hero-guide')"
           >
             <span>攻略</span>
+            <span v-if="inChampSelect && myChampId > 0" class="tab-dot tab-dot--blue" />
+          </button>
+          <button
+            type="button"
+            class="tab-btn"
+            :class="{ 'is-active': activeTab === 'ai-recommend' }"
+            title="AI 选人：根据敌我 BP 阵容推荐英雄与对局思路"
+            @click="selectTab('ai-recommend')"
+          >
+            <span>AI选人</span>
             <span v-if="inChampSelect && hasDraftPicks" class="tab-dot tab-dot--blue" />
           </button>
           <button
@@ -131,11 +141,19 @@
         @go-ai="selectTab('ai-recommend')"
       />
 
+      <ChampionGuidePanel
+        v-else-if="activeTab === 'hero-guide'"
+        :champion-id="guideChampionId"
+        :preferred-role="matchSnapshot?.champSelect?.myRole"
+        :in-champ-select="inChampSelect"
+        :is-aram="isLikelyAram"
+      />
+
       <AiRecommendPanel
         v-else-if="activeTab === 'ai-recommend'"
         :champ-select="matchSnapshot?.champSelect ?? null"
-        :guide-focus-champion-id="guideFocusChampionId"
-        :guide-focus-seq="guideFocusSeq"
+        :hide-subview-bar="true"
+        @go-guide="onGoHeroGuide"
       />
 
       <SkinPickerPanel
@@ -157,6 +175,45 @@
       />
 
       <template v-else>
+        <!-- 已完成对局头像条：保留近期对局皮肤，标明已锐评 / 已打星 / 草稿 / 待评 -->
+        <div v-if="settlementHistory.length > 0" class="settled-strip">
+          <div class="settled-strip-head">
+            <span class="settled-strip-label">已完成对局</span>
+            <span class="settled-strip-stat">
+              已评 {{ ratedHistoryCount }} / {{ settlementHistory.length }}
+            </span>
+          </div>
+          <div class="settled-avatars">
+            <button
+              v-for="item in settlementHistory"
+              :key="item.key"
+              type="button"
+              class="settled-avatar-btn"
+              :class="[
+                `is-${avatarBadgeStatus(item)}`,
+                { 'is-active': view?.key === item.key }
+              ]"
+              :title="avatarTooltip(item)"
+              @click="selectSettlement(item.key)"
+            >
+              <div class="settled-avatar-thumb">
+                <img
+                  v-if="avatarThumb(item) && !brokenAvatarKeys.has(item.key)"
+                  :src="avatarThumb(item)"
+                  :alt="item.skin?.name ?? item.championName"
+                  @error="markAvatarBroken(item.key)"
+                />
+                <span v-else class="settled-avatar-fallback">
+                  {{ (item.skin?.name || item.championName || '?').slice(0, 1) }}
+                </span>
+              </div>
+              <span class="settled-avatar-tag" :class="`is-${avatarBadgeStatus(item)}`">
+                {{ avatarBadgeLabel(item) }}
+              </span>
+            </button>
+          </div>
+        </div>
+
         <div v-if="loading && !view" class="state-box">
           <span class="hx-diamond hx-diamond--blue" />
           <p class="state-title">正在读取本局结算…</p>
@@ -167,6 +224,7 @@
           :view="view"
           @close="onDismiss"
           @submitted="onSubmitted"
+          @draft-change="onDraftChange"
         />
 
         <div v-else class="state-box">
@@ -188,19 +246,33 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { ElMessage, ElNotification } from 'element-plus';
 import LoadingScoutPanel from '../components/match/LoadingScoutPanel.vue';
 import LobbyPrepPanel from '../components/match/LobbyPrepPanel.vue';
 import AllyScoutPanel from '../components/match/AllyScoutPanel.vue';
+import ChampionGuidePanel from '../components/match/ChampionGuidePanel.vue';
 import AiRecommendPanel from '../components/match/AiRecommendPanel.vue';
 import SkinPickerPanel from '../components/match/SkinPickerPanel.vue';
 import SkinRatingPanel from '../components/match/SkinRatingPanel.vue';
 import { isLoadingPhase } from '../composables/loadingScoutLogic';
 import { useAutoAccept } from '../composables/useAutoAccept';
 import { useTheme } from '../composables/useTheme';
+import {
+  getSettlementBadgeStatus,
+  hasActiveDraftForView,
+  loadSettlementHistory,
+  updateHistoryRating,
+  upsertSettlementHistory,
+  type SettlementBadgeStatus
+} from '../utils/settlementCache';
 import type { MatchSnapshot } from '../../../shared/match';
-import type { LocalSettlement, SettlementView } from '../../../shared/settlement';
+import type {
+  LocalSettlement,
+  MyRating,
+  SettlementView,
+  SkinRatingStats
+} from '../../../shared/settlement';
 import {
   emptySkinPickerSnapshot,
   type SecondaryWindowTab,
@@ -217,12 +289,12 @@ const activeTab = ref<SecondaryWindowTab>('lobby-prep');
 const pinned = ref(true);
 const collapsed = ref(false);
 const guideFocusChampionId = ref<number>(0);
-const guideFocusSeq = ref<number>(0);
 
 function onGoHeroGuide(championId: number): void {
-  guideFocusChampionId.value = championId;
-  guideFocusSeq.value += 1;
-  selectTab('ai-recommend');
+  if (championId > 0) {
+    guideFocusChampionId.value = championId;
+  }
+  selectTab('hero-guide');
 }
 
 // ---- 对局状态(供大厅备战 / AI 推荐 / 加载期战力透视共用) --------------------
@@ -233,6 +305,21 @@ const inGamePhase = computed<boolean>(() => matchSnapshot.value?.state === 'in_g
 const isChampLocked = computed<boolean>(
   () => matchSnapshot.value?.champSelect?.myChampionLocked === true
 );
+const myChampId = computed<number>(() => matchSnapshot.value?.champSelect?.myChampionId ?? 0);
+const guideChampionId = computed<number>(() =>
+  guideFocusChampionId.value > 0 ? guideFocusChampionId.value : myChampId.value
+);
+const isLikelyAram = computed<boolean>(() => {
+  const cs = matchSnapshot.value?.champSelect;
+  if (!cs) return false;
+  return !cs.myRole && cs.myChampionLocked && cs.bannedChampions.length === 0;
+});
+
+watch(myChampId, (nextId, prevId) => {
+  if (nextId > 0 && nextId !== prevId) {
+    guideFocusChampionId.value = nextId;
+  }
+});
 const hasDraftPicks = computed<boolean>(() => {
   const cs = matchSnapshot.value?.champSelect;
   if (!cs) return false;
@@ -270,26 +357,98 @@ function selectTab(tab: SecondaryWindowTab): void {
   }
 }
 
-// ---- 局末结算状态 -----------------------------------------------------------
-const view = shallowRef<SettlementView | null>(null);
+// ---- 局末结算状态（含近期完成对局头像队列与草稿保护） --------------------------
+const settlementHistory = shallowRef<SettlementView[]>(loadSettlementHistory());
+const activeSettlementKey = ref<string>(settlementHistory.value[0]?.key ?? '');
+const draftVersion = ref<number>(0);
+const brokenAvatarKeys = reactive(new Set<string>());
 const loading = ref(true);
-let currentKey = '';
 const queuedKey = ref('');
 
-const hasQueuedNext = computed<boolean>(
-  () => queuedKey.value !== '' && queuedKey.value !== currentKey
+const view = computed<SettlementView | null>(() => {
+  const list = settlementHistory.value;
+  if (list.length === 0) return null;
+  return list.find((item) => item.key === activeSettlementKey.value) ?? list[0] ?? null;
+});
+
+const ratedHistoryCount = computed<number>(() =>
+  settlementHistory.value.filter((item) => item.myRating !== null).length
 );
 
-async function fetchSettlement(): Promise<void> {
+const hasQueuedNext = computed<boolean>(
+  () => queuedKey.value !== '' && queuedKey.value !== (view.value?.key ?? '')
+);
+
+function onDraftChange(): void {
+  draftVersion.value += 1;
+}
+
+function markAvatarBroken(key: string): void {
+  brokenAvatarKeys.add(key);
+}
+
+function avatarThumb(item: SettlementView): string {
+  return item.skin?.iconUrl || item.skin?.splashUrl || '';
+}
+
+function avatarBadgeStatus(item: SettlementView): SettlementBadgeStatus {
+  // 依赖 draftVersion 让草稿状态变化立刻触发头像徽标刷新
+  void draftVersion.value;
+  return getSettlementBadgeStatus(item, hasActiveDraftForView(item));
+}
+
+function avatarBadgeLabel(item: SettlementView): string {
+  const status = avatarBadgeStatus(item);
+  if (status === 'draft') return '草稿';
+  if (status === 'reviewed') return '已锐评';
+  if (status === 'starred') return '已打星';
+  return '待评';
+}
+
+function avatarTooltip(item: SettlementView): string {
+  const name = item.skin?.name || item.championName || '未知皮肤';
+  const status = avatarBadgeStatus(item);
+  const statusText =
+    status === 'draft'
+      ? '有未提交草稿'
+      : status === 'reviewed'
+        ? '已评分且已有评价'
+        : status === 'starred'
+          ? '已打星（待补文字锐评）'
+          : '待评分';
+  return `${name} · ${statusText}`;
+}
+
+function selectSettlement(key: string): void {
+  activeSettlementKey.value = key;
+  if (queuedKey.value === key) {
+    queuedKey.value = '';
+  }
+}
+
+async function fetchSettlement(options: { preferKeepDraft?: boolean } = {}): Promise<void> {
   loading.value = true;
   try {
     const next = await window.api.getSettlement();
-    view.value = next;
     if (next) {
-      currentKey = next.key;
-      if (queuedKey.value === next.key) {
-        queuedKey.value = '';
+      const editingOtherDraft =
+        options.preferKeepDraft === true &&
+        view.value !== null &&
+        view.value.key !== next.key &&
+        hasActiveDraftForView(view.value);
+
+      settlementHistory.value = upsertSettlementHistory(settlementHistory.value, next);
+
+      if (editingOtherDraft) {
+        queuedKey.value = next.key;
+      } else {
+        activeSettlementKey.value = next.key;
+        if (queuedKey.value === next.key) {
+          queuedKey.value = '';
+        }
       }
+    } else if (!activeSettlementKey.value && settlementHistory.value.length > 0) {
+      activeSettlementKey.value = settlementHistory.value[0].key;
     }
   } catch (e: unknown) {
     console.warn('get settlement failed', e);
@@ -299,16 +458,17 @@ async function fetchSettlement(): Promise<void> {
 }
 
 async function loadLatestSettlement(): Promise<void> {
+  const targetKey = queuedKey.value;
   queuedKey.value = '';
-  await fetchSettlement();
-}
-
-async function handleIncomingSettlement(local: LocalSettlement): Promise<void> {
-  if (!view.value || !currentKey || local.key === currentKey) {
-    await fetchSettlement();
+  if (targetKey && settlementHistory.value.some((item) => item.key === targetKey)) {
+    activeSettlementKey.value = targetKey;
     return;
   }
-  queuedKey.value = local.key;
+  await fetchSettlement({ preferKeepDraft: false });
+}
+
+async function handleIncomingSettlement(_local: LocalSettlement): Promise<void> {
+  await fetchSettlement({ preferKeepDraft: true });
 }
 
 // ---- 选人选皮推荐状态 -------------------------------------------------------
@@ -467,8 +627,20 @@ async function onDismiss(): Promise<void> {
 
 let closeAfterSubmitTimer: ReturnType<typeof setTimeout> | null = null;
 
-async function onSubmitted(payload?: { curatedBonus?: boolean }): Promise<void> {
-  const curatedBonus = payload?.curatedBonus === true;
+async function onSubmitted(payload: {
+  skinId: number;
+  myRating: MyRating;
+  stats: SkinRatingStats | null;
+  curatedBonus: boolean;
+}): Promise<void> {
+  settlementHistory.value = updateHistoryRating(
+    settlementHistory.value,
+    payload.skinId,
+    payload.myRating,
+    payload.stats
+  );
+  draftVersion.value += 1;
+  const curatedBonus = payload.curatedBonus === true;
   ElMessage.success(
     curatedBonus ? '锐评已同步至小程序精选区 · 鉴赏经验 +50 EXP' : '评分已提交'
   );
@@ -476,17 +648,11 @@ async function onSubmitted(payload?: { curatedBonus?: boolean }): Promise<void> 
     await loadLatestSettlement();
     return;
   }
+  // 留在本页让顶部头像即时切换为「已锐评 / 已打星」，方便继续查看或切回其他已完成对局
   if (closeAfterSubmitTimer) {
     clearTimeout(closeAfterSubmitTimer);
+    closeAfterSubmitTimer = null;
   }
-  // 评分完成后自动回到「大厅」闭环备战下一局，不再粗暴销毁浮窗
-  closeAfterSubmitTimer = setTimeout(
-    () => {
-      closeAfterSubmitTimer = null;
-      selectTab('lobby-prep');
-    },
-    curatedBonus ? 2400 : 1000
-  );
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -910,5 +1076,119 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   margin-top: 8px;
+}
+
+/* ---- 结算顶部：已完成对局头像队列 ---- */
+.settled-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  background: var(--hx-panel-2);
+  border: 1px solid var(--hx-line);
+}
+
+.settled-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.settled-strip-label {
+  font-size: 11px;
+  color: var(--hx-text-dim);
+  letter-spacing: 0.06em;
+}
+
+.settled-strip-stat {
+  font-size: 10.5px;
+  font-family: monospace;
+  color: var(--hx-gold);
+}
+
+.settled-avatars {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.settled-avatar-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    border-color 0.14s,
+    transform 0.14s;
+}
+
+.settled-avatar-btn:hover {
+  transform: translateY(-1px);
+}
+
+.settled-avatar-btn.is-active .settled-avatar-thumb {
+  border-color: var(--hx-gold-bright);
+  box-shadow: 0 0 8px var(--hx-gold-glow);
+}
+
+.settled-avatar-thumb {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--hx-line-strong);
+  background: var(--hx-panel-3);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settled-avatar-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.settled-avatar-fallback {
+  font-size: 13px;
+  color: var(--hx-gold);
+}
+
+.settled-avatar-tag {
+  font-size: 9.5px;
+  line-height: 1.25;
+  padding: 0 4px;
+  white-space: nowrap;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-inset);
+  color: var(--hx-text-faint);
+}
+
+.settled-avatar-tag.is-reviewed {
+  color: #5ce6a0;
+  border-color: rgba(92, 230, 160, 0.55);
+  background: rgba(92, 230, 160, 0.12);
+}
+
+.settled-avatar-tag.is-starred {
+  color: var(--hx-gold-bright);
+  border-color: var(--hx-line-strong);
+  background: var(--hx-tint-gold-faint);
+}
+
+.settled-avatar-tag.is-draft {
+  color: var(--hx-blue-bright);
+  border-color: var(--hx-tint-blue-mid);
+  background: var(--hx-tint-blue-faint);
 }
 </style>

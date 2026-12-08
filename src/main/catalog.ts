@@ -13,6 +13,14 @@ const CATALOG_CACHE_TTL_MS = 10 * 60_000;
 
 let catalogCache: { records: CatalogSkin[]; fetchedAt: number } | null = null;
 let catalogInflight: Promise<CatalogSkin[]> | null = null;
+let poolsCache: { pools: SkinPool[]; fetchedAt: number } | null = null;
+const poolSkinsCache = new Map<string, { records: CatalogSkin[]; fetchedAt: number }>();
+
+export interface SkinPool {
+  code: string;
+  name: string;
+  count: number;
+}
 
 export interface CatalogSkin {
   id: number;
@@ -92,8 +100,13 @@ function toCatalogSkin(raw: Record<string, unknown>): CatalogSkin {
   };
 }
 
-async function fetchCatalogPage(current: number, size: number): Promise<CatalogPage> {
-  const url = `${BACKEND_BASE_URL}/api/skins/list?current=${current}&size=${size}`;
+async function fetchCatalogPage(
+  current: number,
+  size: number,
+  pool?: string
+): Promise<CatalogPage> {
+  const poolQuery = pool ? `&pool=${encodeURIComponent(pool)}` : '';
+  const url = `${BACKEND_BASE_URL}/api/skins/list?current=${current}&size=${size}${poolQuery}`;
   const { data } = await axios.get<BackendEnvelope<CatalogPage>>(url, {
     timeout: CATALOG_TIMEOUT_MS
   });
@@ -101,6 +114,64 @@ async function fetchCatalogPage(current: number, size: number): Promise<CatalogP
     throw new Error(data.message ?? '获取皮肤目录失败');
   }
   return data.data;
+}
+
+/**
+ * 获取有效官方奖池列表及数量（公开匿名 GET，不带 Authorization）。
+ * 过滤掉皮肤数为 0 的奖池，与小程序端保持一致。
+ */
+export async function fetchSkinPools(force = false): Promise<SkinPool[]> {
+  const now = Date.now();
+  if (!force && poolsCache && now - poolsCache.fetchedAt < CATALOG_CACHE_TTL_MS) {
+    return poolsCache.pools;
+  }
+  const url = `${BACKEND_BASE_URL}/api/skins/pools`;
+  const { data } = await axios.get<BackendEnvelope<unknown[]>>(url, {
+    timeout: OWNED_TIMEOUT_MS
+  });
+  if (data.code !== 200 || !Array.isArray(data.data)) {
+    throw new Error(data.message ?? '获取奖池列表失败');
+  }
+  const pools: SkinPool[] = [];
+  for (const item of data.data) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Record<string, unknown>;
+    const code = typeof raw.code === 'string' ? raw.code.trim() : '';
+    if (!code) continue;
+    const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : code;
+    const count = typeof raw.count === 'number' && Number.isFinite(raw.count) ? raw.count : 0;
+    if (count > 0) {
+      pools.push({ code, name, count });
+    }
+  }
+  poolsCache = { pools, fetchedAt: now };
+  return pools;
+}
+
+/**
+ * 按奖池编码拉取该奖池下的全部皮肤（公开匿名 GET，不带 Authorization）。
+ */
+export async function fetchPoolSkins(poolCode: string, force = false): Promise<CatalogSkin[]> {
+  const code = poolCode.trim();
+  if (!code) return [];
+  const now = Date.now();
+  const cached = poolSkinsCache.get(code);
+  if (!force && cached && now - cached.fetchedAt < CATALOG_CACHE_TTL_MS) {
+    return cached.records;
+  }
+  const first = await fetchCatalogPage(1, CATALOG_FIRST_PAGE_SIZE, code);
+  let raw = first.records;
+  if (raw.length < first.total) {
+    const pages = Math.ceil(first.total / CATALOG_PAGE_SIZE);
+    raw = [];
+    for (let current = 1; current <= pages; current++) {
+      const page = await fetchCatalogPage(current, CATALOG_PAGE_SIZE, code);
+      raw.push(...page.records);
+    }
+  }
+  const records = raw.map(toCatalogSkin);
+  poolSkinsCache.set(code, { records, fetchedAt: now });
+  return records;
 }
 
 export async function fetchCatalog(): Promise<CatalogResult> {

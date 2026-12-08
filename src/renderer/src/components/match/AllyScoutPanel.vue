@@ -55,7 +55,12 @@
             v-for="row in board.allies"
             :key="row.key"
             class="player-row"
-            :class="{ 'is-carry': row.isCarry, 'is-self': row.isSelf }"
+            :class="{
+              'is-carry': row.isCarry,
+              'is-self': row.isSelf,
+              'is-premade-1': row.premadeGroup === 1,
+              'is-premade-2': row.premadeGroup >= 2
+            }"
             :title="row.scoreTitle"
           >
             <div class="avatar-wrap">
@@ -75,6 +80,13 @@
               <div class="name-line">
                 <span class="player-name">{{ row.name }}</span>
                 <span v-if="row.isSelf" class="pill pill--self">我</span>
+                <span
+                  v-if="row.premadeGroup > 0"
+                  class="pill"
+                  :class="row.premadeGroup === 1 ? 'pill--premade-1' : 'pill--premade-2'"
+                >
+                  开黑
+                </span>
                 <span v-if="row.isCarry" class="pill pill--carry">大腿</span>
                 <span
                   v-if="row.streak"
@@ -555,6 +567,19 @@ function onRefresh(): void {
   background: linear-gradient(90deg, var(--hx-tint-gold-faint), var(--hx-inset) 70%);
 }
 
+/* 开黑小队同色高亮（与主应用 OpponentsCard 保持一致：1组金色、2组蓝色） */
+.player-row.is-premade-1 {
+  border-color: color-mix(in srgb, var(--hx-gold) 48%, transparent);
+  border-left: 3px solid var(--hx-gold-bright);
+  background: color-mix(in srgb, var(--hx-gold) 14%, var(--hx-inset));
+}
+
+.player-row.is-premade-2 {
+  border-color: color-mix(in srgb, var(--hx-blue) 48%, transparent);
+  border-left: 3px solid var(--hx-blue-bright);
+  background: color-mix(in srgb, var(--hx-blue) 14%, var(--hx-inset));
+}
+
 .avatar-wrap {
   width: 32px;
   height: 32px;
@@ -619,6 +644,18 @@ function onRefresh(): void {
   color: var(--hx-blue-bright);
   border-color: var(--hx-tint-blue-mid);
   background: var(--hx-tint-blue-faint);
+}
+
+.pill--premade-1 {
+  color: var(--hx-gold-bright);
+  border-color: var(--hx-gold-deep);
+  background: var(--hx-tint-gold);
+}
+
+.pill--premade-2 {
+  color: var(--hx-blue-bright);
+  border-color: var(--hx-blue);
+  background: var(--hx-tint-blue);
 }
 
 .pill--carry {
