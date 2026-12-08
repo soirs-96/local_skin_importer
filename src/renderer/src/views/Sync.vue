@@ -159,6 +159,36 @@
         <el-button type="primary" class="catalog-btn" @click="openOverview">浏览全量图鉴</el-button>
       </div>
 
+      <!-- 官方奖池查看入口卡（点击弹出全屏宽敞奖池弹框） -->
+      <div class="hx-panel pool-entry">
+        <div class="pool-entry-top">
+          <div class="catalog-entry-info">
+            <div class="catalog-entry-head">
+              <span class="hx-diamond" />
+              <span class="hx-label">官方奖池查看</span>
+            </div>
+            <p class="catalog-entry-desc">
+              同步小程序活动奖池，实时比对本地已拥有进度与未拥有清单
+            </p>
+          </div>
+          <el-button size="small" class="hx-gold catalog-btn" @click="openPrizePool()">
+            查看奖池
+          </el-button>
+        </div>
+        <div v-if="poolSummaries.length > 0" class="pool-entry-chips">
+          <button
+            v-for="pool in poolSummaries"
+            :key="pool.code"
+            type="button"
+            class="pool-entry-chip"
+            @click="openPrizePool(pool.code)"
+          >
+            <span>{{ pool.name }}</span>
+            <span class="pool-entry-count">{{ pool.count }}</span>
+          </button>
+        </div>
+      </div>
+
       <button type="button" class="version-entry" @click="openDevPanel">{{ APP_VERSION }}</button>
     </section>
 
@@ -259,15 +289,6 @@
         </div>
       </div>
 
-      <!-- 官方奖池查看（与小程序一致） -->
-      <PrizePoolPanel
-        :owned-ids="effectiveOwnedIds"
-        :rated-ids="ratedIds"
-        :logged-in="loggedIn"
-        @select="openDetail"
-        @rate="openRate"
-      />
-
       <!-- 本命英雄熟练度（精简横向条） -->
       <div class="hx-panel mastery-panel">
         <div class="panel-head mastery-head">
@@ -320,8 +341,16 @@
       </div>
     </section>
 
-    <!-- 复用的图鉴总览 / 皮肤详情 / 四维锐评弹窗 -->
+    <!-- 复用的图鉴总览 / 官方奖池 / 皮肤详情 / 四维锐评弹窗 -->
     <SkinOverviewDialog ref="overviewRef" />
+    <PrizePoolDialog
+      ref="prizePoolRef"
+      :owned-ids="effectiveOwnedIds"
+      :rated-ids="ratedIds"
+      :logged-in="loggedIn"
+      @select="openDetail"
+      @rate="openRate"
+    />
     <SkinDetailDialog v-model="detailOpen" :skin="detailSkin" :owned="detailOwned" />
     <SkinRateDialog
       v-model="rateOpen"
@@ -338,7 +367,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus';
 import { storeToRefs } from 'pinia';
 import StatusDot from '../components/StatusDot.vue';
-import PrizePoolPanel from '../components/PrizePoolPanel.vue';
+import PrizePoolDialog from '../components/PrizePoolDialog.vue';
 import SkinOverviewDialog from '../components/SkinOverviewDialog.vue';
 import SkinDetailDialog from '../components/SkinDetailDialog.vue';
 import SkinRateDialog from '../components/SkinRateDialog.vue';
@@ -360,6 +389,7 @@ import type {
   MatchProfile,
   MySkinRating,
   OwnedDataSource,
+  SkinPool,
   SyncOutcome,
   SyncPayload,
   SyncResult,
@@ -434,6 +464,8 @@ const matchProfile = shallowRef<MatchProfile>({ ranked: [], positions: [] });
 
 // 弹窗状态
 const overviewRef = ref<InstanceType<typeof SkinOverviewDialog> | null>(null);
+const prizePoolRef = ref<InstanceType<typeof PrizePoolDialog> | null>(null);
+const poolSummaries = shallowRef<SkinPool[]>([]);
 const detailOpen = ref(false);
 const detailSkin = shallowRef<CatalogSkin | null>(null);
 const detailOwned = ref(true);
@@ -453,6 +485,10 @@ function markChampIconBroken(id: number): void {
 
 function openOverview(): void {
   overviewRef.value?.open();
+}
+
+function openPrizePool(poolCode?: string): void {
+  prizePoolRef.value?.open(poolCode);
 }
 
 function openDetail(skin: CatalogSkin, owned = true): void {
@@ -1049,10 +1085,16 @@ onMounted(async () => {
   await auth.refresh();
   await refreshBinding();
 
-  // 并行预热图鉴与个人评分，让右侧高稀有度锐评墙尽快就绪
+  // 并行预热图鉴、奖池摘要与个人评分，让页面尽快就绪
   const wallWarmup = Promise.all([
     loadCatalog(),
-    loggedIn.value ? loadMyRatings() : Promise.resolve()
+    loggedIn.value ? loadMyRatings() : Promise.resolve(),
+    window.api
+      .fetchSkinPools()
+      .then((list) => {
+        poolSummaries.value = list;
+      })
+      .catch(() => {})
   ]);
 
   // 挂载时浅检测客户端，开着就自动静默同步一次
@@ -1492,6 +1534,55 @@ onMounted(async () => {
 
 .catalog-btn {
   flex-shrink: 0;
+}
+
+/* ---- 左栏：官方奖池入口 ---- */
+.pool-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pool-entry-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pool-entry-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pool-entry-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--hx-line);
+  background: var(--hx-inset);
+  color: var(--hx-text-dim);
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    border-color 0.14s,
+    color 0.14s,
+    background 0.14s;
+}
+
+.pool-entry-chip:hover {
+  border-color: var(--hx-gold);
+  background: var(--hx-tint-gold-faint);
+  color: var(--hx-gold-bright);
+}
+
+.pool-entry-count {
+  font-family: monospace;
+  font-size: 10px;
+  color: var(--hx-gold);
+  opacity: 0.85;
 }
 
 /* ---- 右栏：高稀有度皮肤锐评直达墙 ---- */

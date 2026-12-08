@@ -7,6 +7,7 @@ const Match = () => import('../views/Match.vue');
 const Players = () => import('../views/Players.vue');
 const Tools = () => import('../views/Tools.vue');
 const Lobby = () => import('../views/Lobby.vue');
+const Forum = () => import('../views/Forum.vue');
 const SettlementWindow = () => import('../views/SettlementWindow.vue');
 
 const routes: RouteRecordRaw[] = [
@@ -17,6 +18,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/players', name: 'players', component: Players },
   { path: '/tools', name: 'tools', component: Tools },
   { path: '/lobby', name: 'lobby', component: Lobby },
+  { path: '/forum', name: 'forum', component: Forum },
   {
     path: '/settlement',
     name: 'settlement',

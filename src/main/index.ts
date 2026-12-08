@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { registerIpcHandlers } from './ipc';
 import { installMainConsoleBridge } from './devLogger';
@@ -21,7 +22,17 @@ const consoleInfo = installConsoleEncoding();
 // 尽早接管 console —— 启动阶段的报错也得进日志。
 installMainConsoleBridge();
 
+function resolveAppIcon(): string | undefined {
+  const candidates = [
+    join(process.resourcesPath ?? '', 'icon.ico'),
+    join(__dirname, '../../resources/icon.ico'),
+    join(__dirname, '../../resources/icon.png')
+  ];
+  return candidates.find((p) => p && existsSync(p));
+}
+
 function createWindow(): void {
+  const icon = resolveAppIcon();
   const win = new BrowserWindow({
     // 默认宽度按「右栏不挤」倒推:视口 - 212(左边导航) - 40(页面内边距)
     // - 340(左栏) - 18(间距) = 右栏 ≥ 570px。920px 的时候右栏只剩 250px,
@@ -32,6 +43,7 @@ function createWindow(): void {
     minWidth: 880,
     minHeight: 520,
     title: 'LOL 皮肤助手',
+    ...(icon ? { icon } : {}),
     show: false,
     autoHideMenuBar: true,
     webPreferences: {

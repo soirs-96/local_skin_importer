@@ -15,10 +15,17 @@ files:
   - out/**/*
   - package.json
 
+extraResources:
+  - from: resources/icon.ico
+    to: icon.ico
+  - from: resources/icon.png
+    to: icon.png
+
 asar: true
 compression: normal
 
 win:
+  icon: resources/icon.ico
   target:
     - target: nsis
       arch:
@@ -26,6 +33,9 @@ win:
   artifactName: ${productName}-${version}-${arch}.${ext}
 
 nsis:
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  installerHeaderIcon: resources/icon.ico
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

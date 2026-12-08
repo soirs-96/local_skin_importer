@@ -68,6 +68,22 @@ import {
   type InGameQuickChatState
 } from '../shared/inGameQuickChat';
 import type { CompAnalysisRequest, CompAnalysisState } from '../shared/compAnalysis';
+import type {
+  ForumComment,
+  ForumPostDetail,
+  ForumPostPage,
+  ForumVoteState
+} from '../shared/forum';
+
+export type {
+  ForumCategoryKey,
+  ForumComment,
+  ForumPostDetail,
+  ForumPostPage,
+  ForumPostSummary,
+  ForumVoteOption,
+  ForumVoteState
+} from '../shared/forum';
 
 export type {
   CompAnalysisRequest,
@@ -680,7 +696,29 @@ const api = {
     return () => {
       ipcRenderer.removeListener(IN_GAME_QUICK_CHAT_CHANNEL, listener);
     };
-  }
+  },
+
+  // ---- 攻略资讯 ------------------------------------------------------------
+  getForumPosts: (payload?: {
+    page?: number;
+    size?: number;
+    category?: string;
+  }): Promise<ForumPostPage> => invoke('forum:list', payload ?? {}),
+  getForumPostDetail: (id: number): Promise<ForumPostDetail | null> =>
+    invoke('forum:detail', { id }),
+  getForumComments: (postId: number): Promise<ForumComment[]> =>
+    invoke('forum:comments', { postId }),
+  createForumComment: (payload: {
+    postId: number;
+    content: string;
+    parentId?: number | null;
+  }): Promise<ForumComment> => invoke('forum:create-comment', payload),
+  deleteForumComment: (commentId: number): Promise<{ ok: true }> =>
+    invoke('forum:delete-comment', { commentId }),
+  getForumVote: (postId: number): Promise<ForumVoteState> =>
+    invoke('forum:get-vote', { postId }),
+  submitForumVote: (postId: number, optionKey: string): Promise<ForumVoteState> =>
+    invoke('forum:submit-vote', { postId, optionKey })
 };
 
 contextBridge.exposeInMainWorld('api', api);

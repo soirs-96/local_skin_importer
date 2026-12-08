@@ -11,6 +11,15 @@ import {
   PUID_MISMATCH_STATUS
 } from './backend';
 import { fetchRegionUsers } from './regionUsers';
+import {
+  createForumComment,
+  deleteForumComment,
+  fetchForumComments,
+  fetchForumPostDetail,
+  fetchForumPosts,
+  fetchForumVote,
+  submitForumVote
+} from './forum';
 import { fetchCatalog, fetchMyOwned, fetchPoolSkins, fetchSkinPools } from './catalog';
 import { buildSettlementView } from './match/settlement';
 import { fetchMyRatings, fetchSkinRatingStats, submitSkinRating } from './rating';
@@ -1193,6 +1202,82 @@ export function registerIpcHandlers(): void {
         return inGameQuickChatService.clearFlashTimers(payload.role as FlashRoleKey);
       }
       return inGameQuickChatService.clearFlashTimers();
+    }
+  );
+
+  // ---- 攻略资讯（复用小程序后端 /api/forum 接口） ----------------------------
+
+  ipcMain.handle(
+    'forum:list',
+    async (_event, payload?: { page?: number; size?: number; category?: string }) => {
+      return await fetchForumPosts({
+        page: typeof payload?.page === 'number' ? payload.page : 1,
+        size: typeof payload?.size === 'number' ? payload.size : 20,
+        category: typeof payload?.category === 'string' ? payload.category : ''
+      });
+    }
+  );
+
+  ipcMain.handle('forum:detail', async (_event, payload: { id?: unknown }) => {
+    if (!payload || typeof payload.id !== 'number' || !Number.isFinite(payload.id)) {
+      throw new Error('invalid post id');
+    }
+    return await fetchForumPostDetail(payload.id);
+  });
+
+  ipcMain.handle('forum:comments', async (_event, payload: { postId?: unknown }) => {
+    if (!payload || typeof payload.postId !== 'number' || !Number.isFinite(payload.postId)) {
+      throw new Error('invalid postId');
+    }
+    return await fetchForumComments(payload.postId);
+  });
+
+  ipcMain.handle(
+    'forum:create-comment',
+    async (_event, payload: { postId?: unknown; content?: unknown; parentId?: unknown }) => {
+      if (
+        !payload ||
+        typeof payload.postId !== 'number' ||
+        !Number.isFinite(payload.postId) ||
+        typeof payload.content !== 'string'
+      ) {
+        throw new Error('invalid comment payload');
+      }
+      const parentId =
+        typeof payload.parentId === 'number' && Number.isFinite(payload.parentId)
+          ? payload.parentId
+          : null;
+      return await createForumComment(payload.postId, payload.content, parentId);
+    }
+  );
+
+  ipcMain.handle('forum:delete-comment', async (_event, payload: { commentId?: unknown }) => {
+    if (!payload || typeof payload.commentId !== 'number' || !Number.isFinite(payload.commentId)) {
+      throw new Error('invalid commentId');
+    }
+    await deleteForumComment(payload.commentId);
+    return { ok: true as const };
+  });
+
+  ipcMain.handle('forum:get-vote', async (_event, payload: { postId?: unknown }) => {
+    if (!payload || typeof payload.postId !== 'number' || !Number.isFinite(payload.postId)) {
+      throw new Error('invalid postId');
+    }
+    return await fetchForumVote(payload.postId);
+  });
+
+  ipcMain.handle(
+    'forum:submit-vote',
+    async (_event, payload: { postId?: unknown; optionKey?: unknown }) => {
+      if (
+        !payload ||
+        typeof payload.postId !== 'number' ||
+        !Number.isFinite(payload.postId) ||
+        typeof payload.optionKey !== 'string'
+      ) {
+        throw new Error('invalid vote payload');
+      }
+      return await submitForumVote(payload.postId, payload.optionKey);
     }
   );
 }

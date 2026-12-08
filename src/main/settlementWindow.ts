@@ -1,4 +1,5 @@
 import { BrowserWindow, screen } from 'electron';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MatchSnapshot, MatchState } from '../shared/match';
 import { SETTLEMENT_CHANNEL } from '../shared/settlement';
@@ -331,6 +332,13 @@ class SettlementWindowManager {
     const workArea = screen.getPrimaryDisplay().workArea;
     const { x, y } = computeSettlementWindowPosition(workArea);
 
+    const iconCandidates = [
+      join(process.resourcesPath ?? '', 'icon.ico'),
+      join(__dirname, '../../resources/icon.ico'),
+      join(__dirname, '../../resources/icon.png')
+    ];
+    const icon = iconCandidates.find((p) => p && existsSync(p));
+
     const win = new BrowserWindow({
       width: SETTLEMENT_WINDOW_WIDTH,
       height: SETTLEMENT_WINDOW_HEIGHT,
@@ -339,6 +347,7 @@ class SettlementWindowManager {
       x,
       y,
       title: '对局浮窗 · LOL 皮肤助手',
+      ...(icon ? { icon } : {}),
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',

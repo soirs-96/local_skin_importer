@@ -118,7 +118,8 @@ const NAV_ITEMS = [
   { index: '02', label: '对局助手', path: '/match' },
   { index: '03', label: '战绩查询', path: '/players' },
   { index: '04', label: '实用功能', path: '/tools' },
-  { index: '05', label: '开黑大厅', path: '/lobby' }
+  { index: '05', label: '开黑大厅', path: '/lobby' },
+  { index: '06', label: '攻略资讯', path: '/forum' }
 ];
 
 // 首帧路由尚未解析完时同步看一次 hash,防止副窗口在首帧闪出主窗口侧边栏或触发 LCU 检测
