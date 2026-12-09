@@ -3,6 +3,7 @@ import { getStoredToken, clearStoredToken } from './auth';
 import type { TopChampion } from '../shared/match';
 import type { PositionReport, RankedReport } from '../shared/matchProfile';
 import type { BindingInfo } from '../shared/binding';
+import type { CollectionReport } from '../shared/collection';
 import { BACKEND_BASE_URL } from './config';
 
 const AXIOS_TIMEOUT_MS = 10_000;
@@ -230,4 +231,9 @@ export async function rebindOwnedSkins(
 /** 当前绑定信息 —— 界面显示「现在绑的是哪个 LOL 账号」。 */
 export async function fetchBindingInfo(): Promise<BindingInfo> {
   return callBackend<BindingInfo>('/api/skins/my-binding', 'get');
+}
+
+/** 个人海克斯藏品价值鉴定报告（藏品身价分 / 平均品质分 / 全服排名 / 称号）。 */
+export async function fetchCollectionReport(): Promise<CollectionReport> {
+  return callBackend<CollectionReport>('/api/user/collection/report', 'get');
 }

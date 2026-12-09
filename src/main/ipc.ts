@@ -6,6 +6,7 @@ import {
   syncOwnedSkins,
   rebindOwnedSkins,
   fetchBindingInfo,
+  fetchCollectionReport,
   shouldSkipSync,
   minIntervalFor,
   PUID_MISMATCH_STATUS
@@ -538,6 +539,15 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('backend:binding-info', async () => {
     try {
       return await fetchBindingInfo();
+    } catch (e) {
+      throw normalizeSyncError(e);
+    }
+  });
+
+  /** 个人海克斯藏品价值鉴定报告（身价分 / 平均品质 / 排名 / 称号）。 */
+  ipcMain.handle('backend:collection-report', async () => {
+    try {
+      return await fetchCollectionReport();
     } catch (e) {
       throw normalizeSyncError(e);
     }

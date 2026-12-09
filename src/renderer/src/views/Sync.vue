@@ -79,6 +79,36 @@
               {{ loggedIn ? '点击下方主按钮即可检测客户端并同步' : '请先使用小程序同步码登录' }}
             </div>
           </div>
+
+          <!-- 海克斯藏品价值鉴定格 -->
+          <div v-if="collectionValuationVisible" class="stat-tile stat-tile--wide stat-tile--valuation">
+            <div class="valuation-head">
+              <span class="stat-k hx-label">海克斯藏品价值</span>
+              <span v-if="collectionReport?.collectionTitle" class="valuation-title-pill">
+                {{ collectionReport.collectionTitle }}
+              </span>
+            </div>
+            <div class="valuation-score-row">
+              <span class="stat-num valuation-score-num">{{ collectionScoreText }}</span>
+              <span v-if="collectionAvgQualityText" class="valuation-quality-pill">
+                品质 {{ collectionAvgQualityText }}/10
+              </span>
+            </div>
+            <div class="valuation-meta-row">
+              <span v-if="collectionReport?.qualityTag" class="valuation-tag">
+                {{ collectionReport.qualityTag }}
+              </span>
+              <span v-if="collectionRankText" class="valuation-rank">
+                {{ collectionRankText }}
+              </span>
+              <span v-if="collectionBeatText" class="valuation-beat">
+                {{ collectionBeatText }}
+              </span>
+              <span v-if="(collectionReport?.topRarityCount ?? 0) > 0" class="valuation-top">
+                臻品 {{ collectionReport?.topRarityCount }} 款
+              </span>
+            </div>
+          </div>
         </div>
 
         <!-- 海克斯鎏金一键主按钮 -->
@@ -396,6 +426,7 @@ import type {
   TopChampion
 } from '../../../preload/index';
 import type { BindingInfo } from '../../../shared/binding';
+import type { CollectionReport } from '../../../shared/collection';
 import { parseSyncError } from '../../../shared/syncErrors';
 import { positionCodeLabel } from '../../../shared/matchProfile';
 import { formatRankDisplay } from '../../../shared/rankLabels';
@@ -445,6 +476,33 @@ const pipelineHintType = ref<'info' | 'success' | 'warn' | 'error'>('info');
 
 /** 当前绑的是哪个 LOL 账号（shallowRef 以兼容 IPC 结构化克隆）。 */
 const binding = shallowRef<BindingInfo | null>(null);
+/** 个人海克斯藏品价值鉴定报告（来自后端 GET /api/user/collection/report）。 */
+const collectionReport = shallowRef<CollectionReport | null>(null);
+const collectionValuationVisible = computed(
+  () =>
+    loggedIn.value &&
+    collectionReport.value !== null &&
+    (collectionReport.value.ownedSkinCount ?? 0) > 0 &&
+    (collectionReport.value.collectionValueScore ?? 0) > 0
+);
+const collectionScoreText = computed(() => {
+  const score = Number(collectionReport.value?.collectionValueScore ?? 0);
+  return score > 0
+    ? score.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+    : '—';
+});
+const collectionAvgQualityText = computed(() => {
+  const q = Number(collectionReport.value?.avgQuality10 ?? 0);
+  return q > 0 ? q.toFixed(2) : '';
+});
+const collectionRankText = computed(() => {
+  const rank = Number(collectionReport.value?.rankNo ?? 0);
+  return rank > 0 ? `全服 #${rank}` : '';
+});
+const collectionBeatText = computed(() => {
+  const beat = Number(collectionReport.value?.beatPercent ?? 0);
+  return beat > 0 ? `超越 ${beat.toFixed(1)}%` : '';
+});
 const skinCount = ref<number>(0);
 const lastFetchError = ref<Error | null>(null);
 const lastFetchedSkins = shallowRef<FetchSkinsResult | null>(null);
@@ -878,6 +936,9 @@ async function onSync(options: { auto?: boolean } = {}): Promise<void> {
       }
     }
     await refreshBinding();
+    setTimeout(() => {
+      void refreshCollectionReport();
+    }, 600);
   } catch (e: unknown) {
     const { puidMismatch, message } = parseSyncError(e);
     stepSync.value = 'error';
@@ -936,6 +997,12 @@ async function onOneClickSync(): Promise<void> {
       loadCatalog(),
       loggedIn.value ? loadMyRatings() : Promise.resolve()
     ]);
+    if (loggedIn.value) {
+      // 后端在事务提交后异步重算单用户藏品分，稍等片刻再拉取最新身价
+      setTimeout(() => {
+        void refreshCollectionReport();
+      }, 600);
+    }
   } finally {
     runningPipeline.value = false;
   }
@@ -992,6 +1059,18 @@ async function refreshBinding(): Promise<void> {
     binding.value = await window.api.getBindingInfo();
   } catch (e: unknown) {
     pushLog('WARN', `读取绑定信息失败: ${parseSyncError(e).message}`);
+  }
+}
+
+async function refreshCollectionReport(): Promise<void> {
+  if (!loggedIn.value) {
+    collectionReport.value = null;
+    return;
+  }
+  try {
+    collectionReport.value = await window.api.getCollectionReport();
+  } catch (e: unknown) {
+    pushLog('WARN', `读取藏品价值报告失败: ${parseSyncError(e).message}`);
   }
 }
 
@@ -1052,6 +1131,9 @@ async function onRebind(): Promise<void> {
       stepSync.value = 'done';
     }
     await refreshBinding();
+    setTimeout(() => {
+      void refreshCollectionReport();
+    }, 600);
     pushLog('INFO', `Rebind OK: totalOwned=${outcome.result?.totalOwned ?? 0}`);
     ElNotification({
       title: '改绑完成',
@@ -1083,7 +1165,7 @@ watch(
 
 onMounted(async () => {
   await auth.refresh();
-  await refreshBinding();
+  await Promise.all([refreshBinding(), refreshCollectionReport()]);
 
   // 并行预热图鉴、奖池摘要与个人评分，让页面尽快就绪
   const wallWarmup = Promise.all([
@@ -1328,6 +1410,82 @@ onMounted(async () => {
 .sync-delta strong {
   color: var(--hx-gold-bright);
   font-weight: 600;
+}
+
+.stat-tile--valuation {
+  border-color: color-mix(in srgb, var(--hx-gold) 45%, var(--hx-line));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--hx-gold) 10%, var(--hx-panel-2)),
+    color-mix(in srgb, var(--hx-blue) 8%, var(--hx-panel))
+  );
+  gap: 6px;
+}
+
+.valuation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.valuation-title-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: #0b121c;
+  background: linear-gradient(135deg, #f5d375, #c8aa6e);
+  white-space: nowrap;
+}
+
+.valuation-score-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.valuation-score-num {
+  color: var(--hx-gold-bright);
+}
+
+.valuation-quality-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hx-blue-bright);
+  background: color-mix(in srgb, var(--hx-blue) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--hx-blue) 36%, transparent);
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.valuation-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 11px;
+  color: var(--hx-text-dim);
+}
+
+.valuation-tag {
+  color: var(--hx-text-regular);
+}
+
+.valuation-rank {
+  color: var(--hx-gold-bright);
+  font-weight: 600;
+}
+
+.valuation-beat {
+  color: var(--hx-blue-bright);
+  font-weight: 600;
+}
+
+.valuation-top {
+  color: var(--hx-text-regular);
 }
 
 /* ---- 海克斯鎏金一键主按钮 ---- */

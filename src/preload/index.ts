@@ -45,6 +45,7 @@ import type {
   RankedReport
 } from '../shared/matchProfile';
 import type { BindingInfo } from '../shared/binding';
+import type { CollectionReport } from '../shared/collection';
 import type { LcuDiagnosis, LcuFailureCode } from '../main/lcu/types';
 import { LOBBY_EVENT_CHANNEL } from '../shared/lobby';
 import type { LobbyInviteResult, LobbyPlayerProfile, LobbyState } from '../shared/lobby';
@@ -134,6 +135,7 @@ export type {
 export type { LcuChannelReport, LcuDiagnosis, LcuFailureCode } from '../main/lcu/types';
 
 export type { BindingInfo } from '../shared/binding';
+export type { CollectionReport } from '../shared/collection';
 export { PUID_MISMATCH_MARKER, parseSyncError } from '../shared/syncErrors';
 
 export type {
@@ -356,6 +358,8 @@ const api = {
   rebind: (payload: SyncPayload): Promise<SyncOutcome> => invoke('backend:rebind', payload),
   /** 当前绑的是哪个 LOL 账号 */
   getBindingInfo: (): Promise<BindingInfo> => invoke('backend:binding-info'),
+  /** 个人海克斯藏品价值鉴定报告 */
+  getCollectionReport: (): Promise<CollectionReport> => invoke('backend:collection-report'),
   fetchCatalog: (): Promise<CatalogResult> => invoke('catalog:fetch-all'),
   fetchMyOwned: (): Promise<OwnedSnapshot> => invoke('catalog:fetch-owned'),
   fetchSkinPools: (force?: boolean): Promise<SkinPool[]> =>
